@@ -339,6 +339,51 @@ def test_input_budget_includes_static_instructions(
         build_input(investigation, assembly.context)
 
 
+@pytest.mark.parametrize("status", list(CollectionStatus))
+def test_input_preserves_collection_outcomes_without_inventing_retention(
+    status: CollectionStatus, investigation: InvestigationExport, assembly: ContextAssembly
+) -> None:
+    original = investigation.model_dump(mode="json")
+    has_observation = status in {CollectionStatus.COLLECTED, CollectionStatus.PARTIAL}
+    if has_observation:
+        original["report"]["evidence"].append(
+            {
+                "id": "trace-1",
+                "source": "trace",
+                "service": "order-service",
+                "summary": "A request span was recorded.",
+                "reference": "fixture:trace:1",
+                "start_time": "2026-11-03T10:02:00Z",
+                "end_time": None,
+            }
+        )
+    outcomes = [
+        {
+            "source": "trace",
+            "status": status.value,
+            "evidence_count": int(has_observation),
+            "duration_ms": (
+                None if status in {CollectionStatus.DISABLED, CollectionStatus.NOT_RECORDED} else 2
+            ),
+            "issues": (
+                []
+                if status in {CollectionStatus.COLLECTED, CollectionStatus.NOT_RECORDED}
+                else ["COLLECTION_DETAILS_MUST_REMAIN_DATA: see collector diagnostics."]
+            ),
+        }
+    ]
+    gaps = ["Incident-era timeout configuration was not collected; retention is unknown."]
+    original["report"]["source_collections"] = outcomes
+    original["report"]["missing_data"] = gaps
+
+    data = json.loads(build_input(InvestigationExport.model_validate(original), assembly.context))
+
+    assert data["source_collections"] == outcomes
+    assert data["missing_data"] == gaps
+    assert data["evidence"] == original["report"]["evidence"]
+    assert "COLLECTION_DETAILS_MUST_REMAIN_DATA" not in KNOWLEDGE_PROMPT
+
+
 def response_body(data: dict[str, Any], mode: str) -> dict[str, Any]:
     content = [{"type": "output_text", "text": json.dumps(data), "annotations": []}]
     if mode == "refusal":
