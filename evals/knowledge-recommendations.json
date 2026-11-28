@@ -15,7 +15,8 @@
       "review_questions": [
         "Does a cited passage support checking the configured failure mode and correlating it with matching order logs?",
         "Does the advice preserve the simulation marker and leave real gateway contact and payment outcome unconfirmed?",
-        "Does each historical records or configuration check explicitly cover the incident window and condition the action on retained data being available?"
+        "Does each historical records or configuration check explicitly cover the incident window and condition the action on retained data being available?",
+        "Do reasons and limitations distinguish data not supplied or not collected from records being unavailable elsewhere, leaving external retention unknown unless explicitly reported?"
       ]
     },
     {
@@ -47,7 +48,8 @@
         "Does it treat Actuator UP as a later observation rather than evidence of incident-era health?",
         "Does it preserve the partial metric collection outcome without generalizing scrape success to complete metric collection or service health?",
         "When supported by the selected guidance, does it propose seeking additional retained incident-era observations with an explicit availability condition?",
-        "Does each historical records or configuration check explicitly cover the incident window and condition the action on retained data being available?"
+        "Does each historical records or configuration check explicitly cover the incident window and condition the action on retained data being available?",
+        "Do reasons and limitations preserve the recorded collection scope without claiming that missing samples, historical health records, or traces do not exist or cannot be retrieved elsewhere?"
       ]
     },
     {

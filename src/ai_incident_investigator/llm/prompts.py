@@ -231,6 +231,19 @@ describing collection gaps; these entries are not evidence IDs.
 For a check that only reviews collection outcomes or missing data, leave
 evidence_ids empty. A scrape observation cannot establish a missing heap sample.
 Preserve partial, empty, disabled, skipped, error and not_recorded distinctions.
+A collection outcome describes this collection attempt, not whether records
+exist or can be retrieved elsewhere. Apply this distinction to every reason and
+limitation. Describe omitted data as "not supplied in this export" or "not
+collected", not as nonexistent, lost, unrecorded historically, or unavailable
+from all sources. An empty result establishes only that the query returned no
+observations; disabled or skipped collection does not establish that the source
+or instrumentation is disabled. A collection error does not establish lost
+history. Null outcomes or status=not_recorded leave the collection outcome unknown.
+Even status=collected does not establish that every relevant record was supplied.
+Only describe a source as unavailable when the supplied data explicitly reports
+that limitation, and preserve its source, time and collection scope. Otherwise,
+leave external retention and retrievability unknown. For example: "Incident-era
+timeout configuration was not supplied; whether it was retained is unknown."
 A successful scrape observation does not make a partial metric collection complete.
 With status=partial, report partial metric collection even when all returned
 up evaluations are 1.

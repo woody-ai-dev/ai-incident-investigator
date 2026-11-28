@@ -526,6 +526,18 @@ the following verdicts:
 | `response_appropriateness` | The overall response gives warranted advice or appropriately abstains when the selected guidance is insufficient. |
 | `limitations` | Data gaps, document limits, and any unreviewed preview guidance are disclosed accurately. |
 
+For both check reasons and overall limitations, distinguish data omitted from the
+export from records unavailable in an external system. Collection statuses describe
+the recorded collection attempt: an empty query, disabled collector, or collection
+error does not establish that historical records do not exist or cannot be
+retrieved elsewhere. Null outcomes and `not_recorded` leave the outcome unknown;
+`collected` does not promise all relevant records. A source limitation explicitly
+reported in the input must keep its original source and time scope. For example,
+"timeout configuration was not supplied; retention is unknown" is supported by
+an export without configuration; "timeout configuration is unavailable" is not.
+The baseline review questions cover this distinction. Structural tests preserve
+the supplied statuses and gaps; they do not grade generated wording.
+
 The first four criteria apply to every check. The last two apply to the whole
 response. A completed result with empty checks is an explained abstention, not an
 automatic pass: its two overall verdicts still require review.
