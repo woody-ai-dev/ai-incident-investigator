@@ -48,6 +48,9 @@ class CollectionGapRule(KnowledgeModel):
 class InstructionCondition(KnowledgeModel):
     prefix: NonEmptyText
     statuses: tuple[CollectionStatus, ...] = Field(min_length=1, max_length=7)
+    allow_evidence_ids: bool = Field(
+        default=True, strict=True, exclude_if=lambda value: value is True
+    )
 
 
 ApplicabilityRule = Annotated[

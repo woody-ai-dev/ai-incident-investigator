@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from ai_incident_investigator.knowledge.applicability import applicable_hits
 from ai_incident_investigator.knowledge.documents import KnowledgeMetadata
@@ -79,6 +80,7 @@ def test_scrape_case_admits_labeled_partial_collection_passage() -> None:
     choices = instruction_choices(context, investigation.report.source_collections)
     (partial_check,) = choices
     assert partial_check.text.startswith("For partial coverage,")
+    assert partial_check.allow_evidence_ids is False
     assert partial_check.knowledge_id in labeled_ids
     assert instruction_choices(context, None) == ()
 
@@ -100,3 +102,10 @@ def test_scrape_case_admits_labeled_partial_collection_passage() -> None:
     assert check.action == HISTORICAL_CHECK_CONDITION + partial_check.text
     assert check.knowledge_ids == (partial_check.knowledge_id,)
     assert check.evidence_ids == ()
+
+    invalid = plan.model_dump(mode="json")
+    invalid["checks"][0]["evidence_ids"] = ["metric-up"]
+    with pytest.raises(ValidationError):
+        recommendation_schema(
+            [item.id for item in investigation.report.evidence], choices
+        ).model_validate(invalid)

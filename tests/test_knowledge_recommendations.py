@@ -15,6 +15,7 @@ from ai_incident_investigator.investigations.reports import (
 from ai_incident_investigator.knowledge.documents import KnowledgeMetadata
 from ai_incident_investigator.knowledge.embeddings import EmbeddingSpec
 from ai_incident_investigator.knowledge.extraction import LocalDocumentExtractor
+from ai_incident_investigator.knowledge.models import InstructionCondition
 from ai_incident_investigator.knowledge.recommendations import (
     InvestigationExport,
     KnowledgeRecommendations,
@@ -183,6 +184,84 @@ def test_no_evidence_uses_empty_array_without_empty_enum(assembly: ContextAssemb
         bound.model_validate(data)
 
 
+@pytest.mark.parametrize("evidence_ids", [[], ["log-1"]])
+def test_mixed_plan_enforces_instruction_citation_policy(
+    evidence_ids: list[str], assembly: ContextAssembly
+) -> None:
+    chunk_id = assembly.context.chunks[0].chunk.id
+    instructions = (
+        KnowledgeInstruction(chunk_id, "Inspect retained logs."),
+        KnowledgeInstruction(chunk_id, "Review collection issues.", allow_evidence_ids=False),
+    )
+    data = plan_payload()
+    data["checks"].append(
+        {"instruction_index": 1, "reason": "Collection was partial.", "evidence_ids": evidence_ids}
+    )
+    bound = recommendation_schema(["log-1"], instructions)
+    if evidence_ids:
+        with pytest.raises(ValidationError):
+            bound.model_validate(data)
+    else:
+        rendered = render_recommendations(bound.model_validate(data), instructions)
+        assert rendered.checks[0].evidence_ids == ("log-1",)
+        assert rendered.checks[1].evidence_ids == ()
+        assert rendered.checks[1].knowledge_ids == (chunk_id,)
+
+
+def test_mixed_provider_schema_separates_instruction_citation_policies(
+    assembly: ContextAssembly,
+) -> None:
+    chunk_id = assembly.context.chunks[0].chunk.id
+    instructions = (
+        KnowledgeInstruction(chunk_id, "Inspect retained logs."),
+        KnowledgeInstruction(chunk_id, "Review collection issues.", allow_evidence_ids=False),
+    )
+    bound = recommendation_schema(["log-1"], instructions)
+    schema = bound.model_json_schema()
+    variants = schema["properties"]["checks"]["items"]["anyOf"]
+    policies = {}
+    for variant in variants:
+        name = variant["$ref"].split("/")[-1]
+        fields = schema["$defs"][name]["properties"]
+        policies[tuple(fields["instruction_index"]["enum"])] = fields["evidence_ids"]["maxItems"]
+    assert policies == {(0,): 10, (1,): 0}
+
+
+def test_collection_only_schema_requires_empty_citations(assembly: ContextAssembly) -> None:
+    instructions = (
+        KnowledgeInstruction(
+            assembly.context.chunks[0].chunk.id,
+            "Review collection issues.",
+            allow_evidence_ids=False,
+        ),
+    )
+    bound = recommendation_schema(["log-1"], instructions)
+    schema = bound.model_json_schema()
+    definition = schema["properties"]["checks"]["items"]["$ref"].split("/")[-1]
+    assert schema["$defs"][definition]["properties"]["evidence_ids"]["maxItems"] == 0
+
+
+def test_legacy_instruction_conditions_keep_their_serialization() -> None:
+    original = {"prefix": "For partial coverage,", "statuses": ["partial"]}
+    condition = InstructionCondition.model_validate(original)
+    assert condition.allow_evidence_ids is True
+    assert condition.model_dump(mode="json") == original
+    restricted = InstructionCondition.model_validate({**original, "allow_evidence_ids": False})
+    assert InstructionCondition.model_validate_json(restricted.model_dump_json()) == restricted
+
+
+@pytest.mark.parametrize("value", [None, 0, "false"])
+def test_instruction_citation_policy_rejects_ambiguous_values(value: object) -> None:
+    with pytest.raises(ValidationError):
+        InstructionCondition.model_validate(
+            {
+                "prefix": "For partial coverage,",
+                "statuses": ["partial"],
+                "allow_evidence_ids": value,
+            }
+        )
+
+
 @pytest.mark.parametrize("problem", ["empty-instructions", "duplicate-evidence", "overlap"])
 def test_schema_rejects_ambiguous_inputs(problem: str, assembly: ContextAssembly) -> None:
     instructions = instruction_choices(assembly.context)
@@ -228,8 +307,13 @@ def test_instruction_conditions_use_recorded_collection_statuses(
         {
             **assembly.context.chunks[0].chunk.document.model_dump(),
             "instruction_conditions": [
-                {"prefix": "For an error,", "statuses": ["error"]},
                 {"prefix": "For partial coverage,", "statuses": ["partial"]},
+                {"prefix": "For an error,", "statuses": ["error"], "allow_evidence_ids": False},
+                {
+                    "prefix": "For partial coverage,",
+                    "statuses": ["partial"],
+                    "allow_evidence_ids": False,
+                },
             ],
         }
     )
@@ -256,6 +340,9 @@ def test_instruction_conditions_use_recorded_collection_statuses(
             )
         ]
     assert [item.text for item in instruction_choices(context, outcomes)] == expected
+    assert [item.allow_evidence_ids for item in instruction_choices(context, outcomes)] == [
+        not text.startswith("For ") for text in expected
+    ]
     assert "instruction_conditions" not in (assembly.context.chunks[0].chunk.document.model_dump())
 
 
@@ -313,6 +400,7 @@ def test_export_scope_is_checked_and_old_summary_is_not_prompt_input(
     ]
     assert data["missing_data"] == investigation.report.missing_data
     assert data["source_collections"] is None
+    assert data["knowledge_context"]["instructions_without_telemetry_citations"] == []
     selected = data["knowledge_context"]["chunks"][0]
     assert selected["knowledge_id"] == assembly.context.chunks[0].chunk.id
     assert selected["instructions"]["0"] == "Inspect retained incident traces."
@@ -420,6 +508,8 @@ def response_body(data: dict[str, Any], mode: str) -> dict[str, Any]:
     [
         "success",
         "source-outcomes",
+        "collection-only",
+        "collection-only-with-reference",
         "unsupported-action",
         "refusal",
         "incomplete",
@@ -437,7 +527,8 @@ def test_adapter_preserves_usage_and_keeps_document_text_in_user_data(
     if mode == "unsupported-action":
         data["checks"][0]["action"] = "Inspect retained external gateway request records."
     outcomes: list[dict[str, Any]] | None = None
-    if mode == "source-outcomes":
+    restricted = mode in {"collection-only", "collection-only-with-reference"}
+    if mode == "source-outcomes" or restricted:
         original = investigation.model_dump(mode="json")
         outcomes = [
             {
@@ -450,6 +541,28 @@ def test_adapter_preserves_usage_and_keeps_document_text_in_user_data(
         ]
         original["report"]["source_collections"] = outcomes
         investigation = InvestigationExport.model_validate(original)
+    if restricted:
+        metadata = KnowledgeMetadata.model_validate(
+            {
+                **assembly.context.chunks[0].chunk.document.model_dump(),
+                "instruction_conditions": [
+                    {
+                        "prefix": "Inspect retained incident traces.",
+                        "statuses": ["partial"],
+                        "allow_evidence_ids": False,
+                    }
+                ],
+            }
+        )
+        document = LocalDocumentExtractor().extract(
+            metadata, assembly.context.chunks[0].chunk.content.encode("utf-8")
+        )
+        assembly = assemble_context(
+            SearchRequest(text="collection gaps", service="order-service", environment="local"),
+            tuple(SearchHit(chunk=chunk, score=1.0) for chunk in prepare_document_chunks(document)),
+        )
+        if mode == "collection-only":
+            data["checks"][0]["evidence_ids"] = []
     if mode == "bad-reference":
         data["checks"][0]["evidence_ids"] = ["unknown-evidence"]
 
@@ -464,6 +577,9 @@ def test_adapter_preserves_usage_and_keeps_document_text_in_user_data(
         assert "OLD_GENERATED_SUMMARY" not in body["input"][0]["content"]
         user_data = json.loads(body["input"][0]["content"])
         assert user_data["source_collections"] == outcomes
+        assert user_data["knowledge_context"]["instructions_without_telemetry_citations"] == (
+            [0] if restricted else []
+        )
         assert "COLLECTION_ISSUE_MUST_REMAIN_DATA" not in body["instructions"]
         assert body["text"]["format"]["strict"] is True
         assert body["store"] is False
@@ -482,15 +598,20 @@ def test_adapter_preserves_usage_and_keeps_document_text_in_user_data(
     ) as client:
         adapter = OpenAIKnowledgeRecommender(client, "test-model")
         usage: LLMUsage | None
-        if mode in {"success", "source-outcomes"}:
+        if mode in {"success", "source-outcomes", "collection-only"}:
             result = adapter.recommend(investigation, assembly.context)
             assert type(result.recommendations) is KnowledgeRecommendations
             expected_action = (
-                HISTORICAL_CHECK_CONDITION + instruction_choices(assembly.context)[0].text
+                HISTORICAL_CHECK_CONDITION
+                + instruction_choices(assembly.context, investigation.report.source_collections)[
+                    0
+                ].text
             )
             assert result.recommendations.checks[0].action == expected_action
             assert len(result.recommendations.checks[0].action) <= 4000
-            assert result.recommendations.checks[0].evidence_ids == ("log-1",)
+            assert result.recommendations.checks[0].evidence_ids == (
+                () if mode == "collection-only" else ("log-1",)
+            )
             assert result.recommendations.checks[0].knowledge_ids == (
                 assembly.context.chunks[0].chunk.id,
             )

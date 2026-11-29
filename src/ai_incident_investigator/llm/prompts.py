@@ -230,6 +230,9 @@ means these outcomes were not recorded. Use the supplied status and issues when
 describing collection gaps; these entries are not evidence IDs.
 For a check that only reviews collection outcomes or missing data, leave
 evidence_ids empty. A scrape observation cannot establish a missing heap sample.
+knowledge_context.instructions_without_telemetry_citations lists instruction
+indices that require evidence_ids=[]. Their reasons must use the supplied
+collection outcomes or gaps, without citing telemetry as proof of missing data.
 Preserve partial, empty, disabled, skipped, error and not_recorded distinctions.
 A collection outcome describes this collection attempt, not whether records
 exist or can be retrieved elsewhere. Apply this distinction to every reason and
