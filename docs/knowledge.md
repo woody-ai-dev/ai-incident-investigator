@@ -49,6 +49,11 @@ with allowed source collection statuses. The recommender filters instruction
 choices against the export's recorded statuses before generation. Conditions
 match the whole source outcome, and any matching condition can permit a paragraph.
 Without recorded outcomes, status-conditioned instructions are unavailable.
+Set `allow_evidence_ids: false` on a condition when its paragraph is justified by
+collection outcomes or gaps rather than telemetry observations. A paragraph
+matching any such restriction cannot cite telemetry, even if another matching
+condition permits it. Omission preserves the existing citation behavior and
+serialized metadata. These annotations are authored policy, not model judgments.
 Review these annotations with their source paragraphs. Metadata changes require
 a new document version and index snapshot.
 
@@ -446,6 +451,16 @@ The provider receives numbered complete paragraphs and lists grouped by source
 chunk. It selects an instruction index and provides a reason and telemetry IDs.
 The application copies the instruction and assigns its knowledge citation.
 The provider schema and local validation constrain the index and telemetry IDs.
+The input also lists `instructions_without_telemetry_citations`. For those
+indices, the model must return empty `evidence_ids` and ground its reason in the
+supplied collection outcomes or gaps. Local validation rejects a plan that cites
+telemetry for a restricted instruction; it does not silently remove citations.
+The provider schema limits `evidence_ids` to an empty array for restricted
+instructions. Mixed plans use two schema variants with disjoint instruction-index
+sets, preserving telemetry citations for other instructions. Local validation
+checks the same index sets. A successful `up` observation cannot establish that a
+different metric returned no samples. This rule does not validate all semantic
+relationships between free-text reasons and observations; review remains required.
 This preserves source conditions and negations. Relevance and explanations
 continue to use the existing review rubric.
 For simulated events, checks that require a real external integration require

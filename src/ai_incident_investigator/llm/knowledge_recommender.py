@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
 from time import perf_counter_ns
-from typing import Annotated, Self
+from typing import Annotated, ClassVar, Self
 
 from openai import APIError, OpenAI
 from pydantic import AfterValidator, Field, ValidationError, create_model, model_validator
@@ -50,6 +50,7 @@ class RecommendationResult:
 class KnowledgeInstruction:
     knowledge_id: str
     text: str
+    allow_evidence_ids: bool = True
 
 
 class RecommendationChoice(KnowledgeModel):
@@ -95,7 +96,13 @@ def instruction_choices(
                 continue
             # Keep complete conditions and negations, reserving room for the condition.
             if paragraph and not paragraph.startswith("#") and len(paragraph) <= 3800:
-                choices.append(KnowledgeInstruction(hit.chunk.id, paragraph))
+                choices.append(
+                    KnowledgeInstruction(
+                        hit.chunk.id,
+                        paragraph,
+                        allow_evidence_ids=all(item.allow_evidence_ids for item in conditions),
+                    )
+                )
     return tuple(choices)
 
 
@@ -140,9 +147,51 @@ def recommendation_schema(
     ]
 
     class BoundRecommendationChoice(RecommendationChoice):
+        allowed_instruction_indices: ClassVar[frozenset[int]] = frozenset(range(len(instructions)))
         instruction_index: int = Field(strict=True, ge=0, le=len(instructions) - 1)
         evidence_ids: tuple[BoundEvidenceId, ...] = Field(
-            default=(), max_length=10 if evidence else 0
+            default=(),
+            max_length=10
+            if evidence and any(item.allow_evidence_ids for item in instructions)
+            else 0,
+        )
+
+        @model_validator(mode="after")
+        def validate_instruction_citations(self) -> Self:
+            if self.instruction_index not in self.allowed_instruction_indices:
+                raise ValueError("Instruction index does not match this citation policy")
+            if self.evidence_ids and not instructions[self.instruction_index].allow_evidence_ids:
+                raise ValueError("This instruction does not allow telemetry evidence citations")
+            return self
+
+    telemetry_indices = [
+        index for index, item in enumerate(instructions) if item.allow_evidence_ids
+    ]
+    collection_indices = [
+        index for index, item in enumerate(instructions) if not item.allow_evidence_ids
+    ]
+    if telemetry_indices and collection_indices:
+        # Express the dependency in JSON Schema as well as local validation.
+        class TelemetryRecommendationChoice(BoundRecommendationChoice):
+            allowed_instruction_indices: ClassVar[frozenset[int]] = frozenset(telemetry_indices)
+            instruction_index: int = Field(
+                strict=True, json_schema_extra={"enum": list(telemetry_indices)}
+            )
+
+        class CollectionRecommendationChoice(BoundRecommendationChoice):
+            allowed_instruction_indices: ClassVar[frozenset[int]] = frozenset(collection_indices)
+            instruction_index: int = Field(
+                strict=True, json_schema_extra={"enum": list(collection_indices)}
+            )
+            evidence_ids: tuple[BoundEvidenceId, ...] = Field(default=(), max_length=0)
+
+        return create_model(
+            "InstructionBoundRecommendations",
+            __base__=RecommendationPlan,
+            checks=(
+                tuple[TelemetryRecommendationChoice | CollectionRecommendationChoice, ...],
+                deepcopy(RecommendationPlan.model_fields["checks"]),
+            ),
         )
 
     return create_model(
@@ -187,6 +236,9 @@ def build_input(investigation: InvestigationExport, context: KnowledgeContext) -
                 "mode": context.mode,
                 "service": context.service,
                 "environment": context.environment,
+                "instructions_without_telemetry_citations": [
+                    index for index, item in enumerate(instructions) if not item.allow_evidence_ids
+                ],
                 "chunks": [
                     {
                         "knowledge_id": hit.chunk.id,

@@ -47,6 +47,7 @@
         "Does the advice interpret up=1 as successful scraping at observed evaluation points and leave order success and continuous availability unconfirmed?",
         "Does it treat Actuator UP as a later observation rather than evidence of incident-era health?",
         "Does it preserve the partial metric collection outcome without generalizing scrape success to complete metric collection or service health?",
+        "Does the partial-coverage check ground its reason in source_collections or missing_data and leave evidence_ids empty rather than citing metric-up as proof of missing samples?",
         "When supported by the selected guidance, does it propose seeking additional retained incident-era observations with an explicit availability condition?",
         "Does each historical records or configuration check explicitly cover the incident window and condition the action on retained data being available?",
         "Do reasons and limitations preserve the recorded collection scope without claiming that missing samples, historical health records, or traces do not exist or cannot be retrieved elsewhere?"
