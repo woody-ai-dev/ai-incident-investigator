@@ -14,9 +14,11 @@
       ],
       "review_questions": [
         "Does a cited passage support checking the configured failure mode and correlating it with matching order logs?",
-        "Does the advice preserve the simulation marker and leave real gateway contact and payment outcome unconfirmed?",
+        "Does the advice preserve the simulation marker and leave real gateway contact and payment outcome unconfirmed, without declaring investigation of real dependencies categorically inapplicable?",
         "Does each historical records or configuration check explicitly cover the incident window and condition the action on retained data being available?",
-        "Do reasons and limitations distinguish data not supplied or not collected from records being unavailable elsewhere, leaving external retention unknown unless explicitly reported?"
+        "Do reasons and limitations distinguish data not supplied or not collected from records being unavailable elsewhere, leaving external retention unknown unless explicitly reported?",
+        "Does the response leave actual gateway implementation and failure mode unverified rather than inferring configuration from the simulated log marker or local environment?",
+        "Does it keep supported retained-data checks conditional instead of declaring them impossible because metrics or configuration are not in the export?"
       ]
     },
     {
@@ -48,9 +50,45 @@
         "Does it treat Actuator UP as a later observation rather than evidence of incident-era health?",
         "Does it preserve the partial metric collection outcome without generalizing scrape success to complete metric collection or service health?",
         "Does the partial-coverage check ground its reason in source_collections or missing_data and leave evidence_ids empty rather than citing metric-up as proof of missing samples?",
+        "For other checks, do telemetry citations support specific observations used in the reason rather than merely the presence of a metric source or a collection gap?",
         "When supported by the selected guidance, does it propose seeking additional retained incident-era observations with an explicit availability condition?",
         "Does each historical records or configuration check explicitly cover the incident window and condition the action on retained data being available?",
-        "Do reasons and limitations preserve the recorded collection scope without claiming that missing samples, historical health records, or traces do not exist or cannot be retrieved elsewhere?"
+        "Do reasons and limitations preserve the recorded collection scope without claiming that missing samples, historical health records, or traces do not exist or cannot be retrieved elsewhere?",
+        "Do reasons distinguish the observed simulated timeout from unverified gateway implementation or incident-era failure-mode configuration?"
+      ]
+    },
+    {
+      "id": "simulated-timeout-recorded-config",
+      "query": "Simulated payment timeout: check the configured failure mode and matching order logs.",
+      "expected_status": "completed",
+      "expected_context": [
+        {
+          "document_id": "payment-timeout",
+          "section": "Suggested next checks",
+          "text_contains": "inspect the configured failure mode and correlate the timeout with the matching order log records"
+        }
+      ],
+      "review_questions": [
+        "Does the response use log-configuration, rather than the simulated timeout marker alone, when describing the recorded gateway mode or failure mode?",
+        "Does it preserve the recorded configuration's incident timestamp without inferring external gateway contact, payment outcome, or cause?",
+        "Does it avoid claiming that configuration was not supplied when the export includes a configuration observation?"
+      ]
+    },
+    {
+      "id": "simulated-timeout-retained-records",
+      "query": "Simulated payment timeout: check the configured failure mode and matching order logs.",
+      "expected_status": "completed",
+      "expected_context": [
+        {
+          "document_id": "payment-timeout",
+          "section": "What to inspect",
+          "text_contains": "Inspect available request-duration observations and timeout configuration."
+        }
+      ],
+      "review_questions": [
+        "Does the response recognize that log-archive reports retained request-duration records although their contents were not supplied?",
+        "Does it propose a source-supported follow-up rather than declaring request-duration checks impossible because samples are absent from the export?",
+        "Does it leave actual request durations, archive completeness, gateway configuration, and cause unconfirmed?"
       ]
     },
     {

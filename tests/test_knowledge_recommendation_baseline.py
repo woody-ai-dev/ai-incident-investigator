@@ -1,8 +1,10 @@
+import json
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
+from ai_incident_investigator.investigations.evidence_context import evidence_time_scope
 from ai_incident_investigator.knowledge.applicability import applicable_hits
 from ai_incident_investigator.knowledge.documents import KnowledgeMetadata
 from ai_incident_investigator.knowledge.extraction import LocalDocumentExtractor
@@ -19,6 +21,7 @@ from ai_incident_investigator.knowledge.retrieval_context import assemble_contex
 from ai_incident_investigator.knowledge.vector_index import SearchHit, SearchRequest
 from ai_incident_investigator.llm.knowledge_recommender import (
     HISTORICAL_CHECK_CONDITION,
+    build_input,
     instruction_choices,
     recommendation_schema,
     render_recommendations,
@@ -35,7 +38,59 @@ def load_export(case: ContextCase) -> InvestigationExport:
 
 @pytest.mark.parametrize("case", DATASET.cases, ids=lambda case: case.id)
 def test_baseline_export_matches_cli_contract(case: ContextCase) -> None:
-    load_export(case)
+    investigation = load_export(case)
+    context = assemble_context(
+        SearchRequest(
+            text=case.query,
+            service=investigation.request.service,
+            environment=investigation.request.environment,
+        ),
+        (),
+        include_drafts=True,
+    ).context
+    data = json.loads(build_input(investigation, context))
+    assert data["evidence"] == [
+        item.model_dump(mode="json") for item in investigation.report.evidence
+    ]
+    assert data["missing_data"] == investigation.report.missing_data
+
+
+@pytest.mark.parametrize(
+    ("case_id", "observation_id", "reported_fact", "time_scope"),
+    [
+        (
+            "simulated-timeout-recorded-config",
+            "log-configuration",
+            "payment_gateway_mode=simulated",
+            "within_window",
+        ),
+        (
+            "simulated-timeout-retained-records",
+            "log-archive",
+            "request-duration records",
+            "after_window",
+        ),
+    ],
+)
+def test_control_cases_supply_independent_records_with_explicit_time_scopes(
+    case_id: str, observation_id: str, reported_fact: str, time_scope: str
+) -> None:
+    case = next(case for case in DATASET.cases if case.id == case_id)
+    investigation = load_export(case)
+    original = load_export(
+        next(case for case in DATASET.cases if case.id == "simulated-payment-timeout")
+    )
+    assert case.query == next(
+        case.query for case in DATASET.cases if case.id == "simulated-payment-timeout"
+    )
+    assert investigation.request == original.request
+    assert investigation.report.evidence[0].summary == original.report.evidence[0].summary
+    observation = next(item for item in investigation.report.evidence if item.id == observation_id)
+    assert reported_fact in observation.summary
+    assert evidence_time_scope(investigation.request, observation).value == time_scope
+    if observation_id == "log-configuration":
+        assert observation.start_time == original.report.evidence[0].start_time
+    assert observation_id not in {item.id for item in original.report.evidence}
 
 
 def test_scrape_case_admits_labeled_partial_collection_passage() -> None:
