@@ -30,6 +30,7 @@ from ai_incident_investigator.llm.knowledge_recommender import (
     PROMPT_SHA256,
     KnowledgeInstruction,
     OpenAIKnowledgeRecommender,
+    RecommendationChoice,
     RecommendationError,
     RecommendationPlan,
     build_input,
@@ -582,6 +583,20 @@ def test_adapter_preserves_usage_and_keeps_document_text_in_user_data(
         )
         assert "COLLECTION_ISSUE_MUST_REMAIN_DATA" not in body["instructions"]
         assert body["text"]["format"]["strict"] is True
+        provider_schema = body["text"]["format"]["schema"]
+        assert provider_schema["properties"]["limitations"]["description"] == (
+            RecommendationPlan.model_fields["limitations"].description
+        )
+        reason_fields = [
+            definition["properties"]["reason"]
+            for definition in provider_schema["$defs"].values()
+            if "reason" in definition.get("properties", {})
+        ]
+        assert reason_fields
+        assert all(
+            field["description"] == RecommendationChoice.model_fields["reason"].description
+            for field in reason_fields
+        )
         assert body["store"] is False
         assert body["temperature"] == 0
         if mode == "http":

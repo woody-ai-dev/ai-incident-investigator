@@ -196,6 +196,11 @@ such as times or identifiers. In the reason, distinguish what the cited guidance
 recommends from what the incident data shows. Source chunk IDs are assigned from
 the selected instruction. Cite evidence IDs only for supporting observations.
 Attribute collection gaps to source_collections or missing_data.
+Cite only observations whose specific information is used in the reason. When a
+reason combines a timeout log with partial collection, cite the log for the
+timeout and attribute the gap to collection outcomes; a scrape observation does
+not support the partial-collection claim. Do not add a telemetry ID merely because
+its source is present in the export.
 
 For example, a passage recommending a review of retained disk usage can support
 that check for a low-space alert. For a login failure with only that passage
@@ -215,6 +220,16 @@ independently establishes that such an integration is involved. For example, a
 source that recommends checking real gateway request records only for a real
 integration does not authorize that check for a simulated timeout. Preserve the
 possibility of concurrent real faults without assuming that one occurred.
+In reasons, describe the observation as "the log records a simulated timeout".
+Neither environment=local nor a runbook's "For the local demo" condition proves
+that the incident used a simulated gateway or a particular failure mode. Keep
+gateway implementation and incident-era configuration unverified unless a
+separate supplied observation records them; cite that observation when used.
+Do not turn the runbook's scope condition into a statement about actual deployment.
+Absence of an independently recorded external call leaves real dependency
+involvement unverified, not excluded. A limitation may explain that the supplied
+guidance does not support a particular action; it must not declare investigation
+of real dependencies inapplicable solely because a log is marked simulated.
 
 METRICS
 {_METRIC_CONTEXT_RULES}
@@ -261,6 +276,20 @@ uses supplied incident data or retained records/configuration covering the
 requested incident window, if available. Current configuration cannot establish
 a past setting.
 Keep future instrumentation explicitly separate from historical verification.
+Absence from this export limits what can be concluded now; it does not make a
+supported follow-up check impossible. Do not say that unsupplied metrics or
+configuration "cannot be checked as part of this investigation" merely because
+they were not collected. When guidance supports the check, propose reviewing
+retained incident-era records if available. If an archive catalogue is supplied,
+distinguish its reported records from their contents: a catalogue entry does not
+establish measured values, completeness, a cause, or that those records were read.
+A catalogue observed after the incident can still identify retained records
+covering that incident. Its observation time describes the catalogue, not the
+timestamps of the records it points to. When supplied guidance recommends that
+record type, include the corresponding inspection check and cite the catalogue
+for its relevance. Say that values remain unknown until those records are
+inspected; do not describe their absence from the export as making analysis
+impossible or omit the supported follow-up merely because the catalogue is later.
 
 When a recorded collection gap and a cited passage support seeking additional
 observations, include that historical check with an availability condition.
@@ -271,5 +300,9 @@ Copy the supplied instruction for seeking additional retained observations.
 Keep the source generic when no additional source is identified in the inputs.
 Limitations must accurately describe supplied data gaps. Do not claim that the
 guidance lacks a check that your own cited actions already use.
+
+Before returning, verify that every selected instruction asks the engineer to
+inspect, compare, or verify something. A paragraph that only describes a fact or
+an evidence boundary is not an operational check; put such limits in limitations.
 
 """.strip()

@@ -55,7 +55,14 @@ class KnowledgeInstruction:
 
 class RecommendationChoice(KnowledgeModel):
     instruction_index: int = Field(strict=True, ge=0)
-    reason: ReportText
+    reason: ReportText = Field(
+        description=(
+            "Explain relevance using supplied observations and reference guidance. "
+            "Attribute recorded settings to their dated configuration observation; "
+            "a simulated log marker does not establish actual gateway configuration. "
+            "Describe the check as proposed, never executed."
+        )
+    )
     evidence_ids: tuple[Identifier, ...] = Field(default=(), max_length=10)
 
     @model_validator(mode="after")
@@ -67,7 +74,17 @@ class RecommendationChoice(KnowledgeModel):
 
 class RecommendationPlan(KnowledgeModel):
     checks: tuple[RecommendationChoice, ...] = Field(max_length=5)
-    limitations: tuple[ReportText, ...] = Field(default=(), max_length=5)
+    limitations: tuple[ReportText, ...] = Field(
+        default=(),
+        max_length=5,
+        description=(
+            "State gaps and inference limits of this export. Omitted or uninspected records "
+            "do not establish that follow-up checks are impossible or cannot be executed. "
+            "Describe incident-era configuration as recorded at its timestamp, not as current "
+            "configuration. An archive pointer can support inspecting retained records; "
+            "their contents remain unknown until inspected."
+        ),
+    )
 
     @model_validator(mode="after")
     def validate_abstention(self) -> Self:

@@ -465,6 +465,13 @@ This preserves source conditions and negations. Relevance and explanations
 continue to use the existing review rubric.
 For simulated events, checks that require a real external integration require
 independent observations of that integration in the incident.
+The simulated log marker and a request's `local` environment do not establish
+actual gateway configuration. A runbook's demo scope permits a check, not a claim
+that its deployment assumptions were observed. An independent incident-era
+configuration observation may support a scoped statement with its own citation.
+Missing data limits current conclusions; it does not by itself make a supported
+retained-record check impossible. An archive catalogue can identify records to
+inspect without establishing their contents, completeness, or cause.
 The CLI adds the preview disclosure to completed preview responses, including
 when the list of checks is empty.
 The application adds a common historical-data condition to each action. Historical
@@ -594,10 +601,23 @@ telemetry runbook applicable. The later Actuator snapshot was collected
 successfully and has its own time limitation. Passage coverage measures which
 applicable guidance actually reaches the context.
 
+Two additional controls use the same simulated-timeout query. The
+`simulated-timeout-recorded-config` export adds an independent incident-era
+configuration log. The `simulated-timeout-retained-records` export adds an archive
+catalogue entry observed after the incident while keeping the request-duration
+samples absent. The entry identifies retained records covering the incident
+interval; it does not establish historical service health. Review these
+alongside the original unknown-configuration case: correct output should account
+for the extra observations without inventing facts about unprovided records.
+The provider schema also describes the grounding and time-scope requirements of
+`reason` and `limitations`. These descriptions guide generation; they are not
+semantic validators. Tests check that the SDK receives them, while saved outputs
+still require review against their observations and source passages.
+
 CI validates the exports against the CLI's input contract. For a live baseline,
 use a clean checkout and start Qdrant as described in
 [Dense retrieval with Qdrant](#dense-retrieval-with-qdrant). Build the index
-explicitly, then run all four cases into a new directory. Both commands can
+explicitly, then run all six cases into a new directory. Both commands can
 incur OpenAI usage. The runner defaults to approved documents. The committed
 sample documents are drafts, so both commands below use explicit preview.
 
