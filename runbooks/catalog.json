@@ -7,7 +7,7 @@
       "service": "order-service",
       "environment": "local",
       "owner": "project-maintainer",
-      "version": 2,
+      "version": 3,
       "status": "draft",
       "reviewed_by": null,
       "applicability": [

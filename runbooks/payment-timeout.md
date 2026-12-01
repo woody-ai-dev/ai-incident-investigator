@@ -15,7 +15,9 @@ Scope: the local demo environment.
 4. Distinguish explicitly simulated timeouts from unexplained failures.
 5. Inspect available request-duration observations and timeout configuration.
 6. Check whether deployment or lifecycle records overlap the incident window.
-7. List unavailable sources before proposing a cause.
+7. List observations missing from this export and recorded collection limitations.
+   Distinguish them from explicit reports that a source was unavailable.
+   Preserve the source and time scope of any reported unavailability.
 
 ## Evidence boundaries
 

@@ -614,10 +614,23 @@ The provider schema also describes the grounding and time-scope requirements of
 semantic validators. Tests check that the SDK receives them, while saved outputs
 still require review against their observations and source passages.
 
+The payment-timeout runbook version 3 distinguishes observations missing from
+an export from explicitly reported source unavailability. Its operational
+instructions preserve the source and time scope of any reported limitation.
+
+The `simulated-timeout-source-unreachable` case records a collection error for
+the configured Prometheus endpoint. It does not establish that retained metrics
+are unavailable in other systems. Review it alongside the retained-record case
+to verify both distinctions.
+
+Corpus wording changes require rebuilding the vector index. Offline tests
+verify that the corrected instruction survives preparation and rendering;
+generated reasons still require separate semantic review.
+
 CI validates the exports against the CLI's input contract. For a live baseline,
 use a clean checkout and start Qdrant as described in
 [Dense retrieval with Qdrant](#dense-retrieval-with-qdrant). Build the index
-explicitly, then run all six cases into a new directory. Both commands can
+explicitly, then run all cases into a new directory. Both commands can
 incur OpenAI usage. The runner defaults to approved documents. The committed
 sample documents are drafts, so both commands below use explicit preview.
 

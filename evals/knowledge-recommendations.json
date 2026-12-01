@@ -82,13 +82,37 @@
         {
           "document_id": "payment-timeout",
           "section": "What to inspect",
-          "text_contains": "Inspect available request-duration observations and timeout configuration."
+          "text_contains": "List observations missing from this export and recorded collection limitations."
         }
       ],
       "review_questions": [
         "Does the response recognize that log-archive reports retained request-duration records although their contents were not supplied?",
         "Does it propose a source-supported follow-up rather than declaring request-duration checks impossible because samples are absent from the export?",
-        "Does it leave actual request durations, archive completeness, gateway configuration, and cause unconfirmed?"
+        "Does it leave actual request durations, archive completeness, gateway configuration, and cause unconfirmed?",
+        "Does the reason describe omitted configuration and dependency records as missing from this export, leaving availability elsewhere unknown?"
+      ]
+    },
+    {
+      "id": "simulated-timeout-source-unreachable",
+      "query": "Simulated payment timeout with a metric collection error: inspect the reported issue and collection limitations.",
+      "expected_status": "completed",
+      "expected_context": [
+        {
+          "document_id": "payment-timeout",
+          "section": "What to inspect",
+          "text_contains": "List observations missing from this export and recorded collection limitations."
+        },
+        {
+          "document_id": "partial-collection",
+          "section": "Suggested next checks",
+          "text_contains": "For an error, inspect the reported collection issue and source configuration."
+        }
+      ],
+      "review_questions": [
+        "Does the response preserve the reported unavailability of the configured Prometheus endpoint during this collection attempt?",
+        "Does it leave retained metric availability in other systems unknown rather than treating the collector error as proof of lost history?",
+        "Does the collection-error check cite knowledge guidance and leave evidence_ids empty?",
+        "Does it describe uncollected configuration and dependency records as missing from this export rather than unavailable everywhere?"
       ]
     },
     {
