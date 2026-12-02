@@ -60,6 +60,7 @@ class RecommendationChoice(KnowledgeModel):
             "Explain relevance using supplied observations and reference guidance. "
             "Attribute recorded settings to their dated configuration observation; "
             "a simulated log marker does not establish actual gateway configuration. "
+            "Collection outcomes do not timestamp source availability; follow collection_context. "
             "Describe the check as proposed, never executed."
         )
     )
@@ -82,7 +83,8 @@ class RecommendationPlan(KnowledgeModel):
             "do not establish that follow-up checks are impossible or cannot be executed. "
             "Describe incident-era configuration as recorded at its timestamp, not as current "
             "configuration. An archive pointer can support inspecting retained records; "
-            "their contents remain unknown until inspected."
+            "their contents remain unknown until inspected. Collection errors do not establish "
+            "incident-era unavailability; follow collection_context."
         ),
     )
 
@@ -248,6 +250,12 @@ def build_input(investigation: InvestigationExport, context: KnowledgeContext) -
                 if report.source_collections is not None
                 else None
             ),
+            "collection_context": {
+                "attempt_timestamps": "not_recorded_in_source_collections",
+                "duration_ms_meaning": "elapsed_collection_duration",
+                "incident_window_meaning": "requested_telemetry_window",
+                "incident_availability_from_outcomes": "not_established",
+            },
             "missing_data": report.missing_data,
             "knowledge_context": {
                 "mode": context.mode,

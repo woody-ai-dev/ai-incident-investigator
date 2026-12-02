@@ -560,6 +560,16 @@ an export without configuration; "timeout configuration is unavailable" is not.
 The baseline review questions cover this distinction. Structural tests preserve
 the supplied statuses and gaps; they do not grade generated wording.
 
+The RAG input includes a separate `collection_context` with server-defined
+interpretation limits. Current `source_collections` entries do not record attempt
+timestamps; `duration_ms` is elapsed collection time. The requested incident
+interval identifies the telemetry query scope and does not date endpoint failures.
+Collection outcomes therefore do not establish incident-era source availability.
+An independent timestamped observation can describe its own time without dating
+the collection attempt or establishing continuous availability. These limits also
+apply to legacy exports without recorded collection outcomes. The public export
+and recommendation schemas remain unchanged.
+
 The first four criteria apply to every check. The last two apply to the whole
 response. A completed result with empty checks is an explained abstention, not an
 automatic pass: its two overall verdicts still require review.

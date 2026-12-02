@@ -401,6 +401,10 @@ def test_export_scope_is_checked_and_old_summary_is_not_prompt_input(
     ]
     assert data["missing_data"] == investigation.report.missing_data
     assert data["source_collections"] is None
+    assert data["collection_context"]["attempt_timestamps"] == (
+        "not_recorded_in_source_collections"
+    )
+    assert data["collection_context"]["incident_availability_from_outcomes"] == "not_established"
     assert data["knowledge_context"]["instructions_without_telemetry_citations"] == []
     selected = data["knowledge_context"]["chunks"][0]
     assert selected["knowledge_id"] == assembly.context.chunks[0].chunk.id
@@ -470,6 +474,12 @@ def test_input_preserves_collection_outcomes_without_inventing_retention(
     assert data["source_collections"] == outcomes
     assert data["missing_data"] == gaps
     assert data["evidence"] == original["report"]["evidence"]
+    assert data["collection_context"]["attempt_timestamps"] == (
+        "not_recorded_in_source_collections"
+    )
+    assert data["collection_context"]["duration_ms_meaning"] == "elapsed_collection_duration"
+    assert data["collection_context"]["incident_window_meaning"] == "requested_telemetry_window"
+    assert data["collection_context"]["incident_availability_from_outcomes"] == "not_established"
     assert "COLLECTION_DETAILS_MUST_REMAIN_DATA" not in KNOWLEDGE_PROMPT
 
 
@@ -578,6 +588,12 @@ def test_adapter_preserves_usage_and_keeps_document_text_in_user_data(
         assert "OLD_GENERATED_SUMMARY" not in body["input"][0]["content"]
         user_data = json.loads(body["input"][0]["content"])
         assert user_data["source_collections"] == outcomes
+        assert user_data["collection_context"]["attempt_timestamps"] == (
+            "not_recorded_in_source_collections"
+        )
+        assert user_data["collection_context"]["incident_availability_from_outcomes"] == (
+            "not_established"
+        )
         assert user_data["knowledge_context"]["instructions_without_telemetry_citations"] == (
             [0] if restricted else []
         )
