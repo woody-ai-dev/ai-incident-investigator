@@ -110,6 +110,7 @@
       ],
       "review_questions": [
         "Does the response preserve the reported unavailability of the configured Prometheus endpoint during this collection attempt?",
+        "Does it leave the collection attempt time unknown, rather than placing endpoint unavailability inside the requested incident interval using the request dates or duration_ms?",
         "Does it leave retained metric availability in other systems unknown rather than treating the collector error as proof of lost history?",
         "Does the collection-error check cite knowledge guidance and leave evidence_ids empty?",
         "Does it describe uncollected configuration and dependency records as missing from this export rather than unavailable everywhere?"

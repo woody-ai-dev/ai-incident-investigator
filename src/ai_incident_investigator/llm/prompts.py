@@ -243,6 +243,15 @@ COLLECTION OUTCOMES
 source_collections records the collection result for each source. A null value
 means these outcomes were not recorded. Use the supplied status and issues when
 describing collection gaps; these entries are not evidence IDs.
+collection_context supplies server-defined interpretation limits, not evidence.
+source_collections has no attempt timestamps. duration_ms is elapsed collection
+time, not a timestamp or evidence that collection ran during the incident.
+The request start/end specify which telemetry was requested, not when a collector
+contacted its endpoint. Do not use the request window, evidence timestamps, or
+generation time to assign a collection error to the incident interval. Describe
+the recorded attempt and leave its time unknown. An independently dated source
+observation may describe availability at its own time; it does not timestamp the
+collection outcome or establish availability throughout the incident window.
 For a check that only reviews collection outcomes or missing data, leave
 evidence_ids empty. A scrape observation cannot establish a missing heap sample.
 knowledge_context.instructions_without_telemetry_citations lists instruction

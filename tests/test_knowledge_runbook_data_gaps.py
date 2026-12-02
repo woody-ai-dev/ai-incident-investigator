@@ -96,12 +96,18 @@ def test_export_scoped_guidance_survives_the_recommendation_pipeline(case_id: st
     assert check.evidence_ids == ("log-1",)
 
 
-def test_explicit_source_unavailability_remains_scoped_input_data() -> None:
+@pytest.mark.parametrize("duration_ms", [0, 45, 60_000])
+def test_explicit_source_unavailability_remains_scoped_input_data(duration_ms: int) -> None:
     path = (
         MANIFEST.parent
         / "fixtures/knowledge-recommendations/simulated-timeout-source-unreachable.json"
     )
-    investigation = InvestigationExport.model_validate_json(path.read_bytes())
+    original = json.loads(path.read_bytes())
+    metric_outcome = next(
+        item for item in original["report"]["source_collections"] if item["source"] == "metric"
+    )
+    metric_outcome["duration_ms"] = duration_ms
+    investigation = InvestigationExport.model_validate(original)
     request = investigation.request
     context = assemble_context(
         SearchRequest(
@@ -113,7 +119,15 @@ def test_explicit_source_unavailability_remains_scoped_input_data() -> None:
     data = json.loads(build_input(investigation, context))
     metric = next(item for item in data["source_collections"] if item["source"] == "metric")
     assert metric["status"] == "error"
+    assert metric["duration_ms"] == duration_ms
     assert metric["issues"] == [
         "The configured Prometheus endpoint was unavailable during this collection attempt."
     ]
     assert data["missing_data"] == investigation.report.missing_data
+    assert data["collection_context"] == {
+        "attempt_timestamps": "not_recorded_in_source_collections",
+        "duration_ms_meaning": "elapsed_collection_duration",
+        "incident_window_meaning": "requested_telemetry_window",
+        "incident_availability_from_outcomes": "not_established",
+    }
+    assert data["evidence_context"][0]["time_scope"] == "within_window"
