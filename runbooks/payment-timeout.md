@@ -32,8 +32,12 @@ A current Actuator health snapshot does not establish historical health.
 A timeout alone does not identify the failing dependency or prove
 that a payment was not processed.
 
-The local demo simulates a payment gateway. Its timeout does not prove
-that an external provider was contacted.
+The local demo implementation includes a payment-gateway simulator.
+A log marked simulated identifies the recorded event, not the incident-era
+gateway implementation or active failure-mode settings.
+Those settings remain unverified unless separate, timestamped configuration
+observations are supplied for the incident.
+A simulated timeout does not establish external-provider contact or failure.
 
 ## Suggested next checks
 

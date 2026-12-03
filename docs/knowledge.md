@@ -624,9 +624,18 @@ The provider schema also describes the grounding and time-scope requirements of
 semantic validators. Tests check that the SDK receives them, while saved outputs
 still require review against their observations and source passages.
 
-The payment-timeout runbook version 3 distinguishes observations missing from
+The payment-timeout runbook distinguishes observations missing from
 an export from explicitly reported source unavailability. Its operational
 instructions preserve the source and time scope of any reported limitation.
+
+Version 4 also separates the demo's simulator capability from observations about
+the gateway implementation and failure mode used in an incident. The simulation
+marker identifies a recorded event; actual settings need independently supplied,
+timestamped configuration observations. The fixed seven-case baseline includes
+both unknown-configuration cases and the recorded-configuration control. Review
+both sides of this distinction after rebuilding the index. Extraction and chunk
+tests check that capability text stays with its qualifications; they do not grade
+generated explanations or establish that a source boundary is an operational check.
 
 The `simulated-timeout-source-unreachable` case records a collection error for
 the configured Prometheus endpoint. It does not establish that retained metrics
