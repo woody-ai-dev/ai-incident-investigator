@@ -93,3 +93,29 @@ can make billable query-embedding requests. It is an explicit manual operation;
 ordinary CI tests use deterministic rankings and vectors. See the [retrieval
 evaluation guide](../docs/knowledge.md#retrieval-evaluation) for commands, metric
 units, preview mode, and limitations.
+
+## Knowledge recommendation validation
+
+`knowledge-recommendations-validation.json` adds three synthetic RAG scenarios
+alongside the unchanged seven-case `knowledge-recommendations.json` baseline.
+They exercise known interpretation risks with different observations and without
+the simulated payment-timeout log shared by most baseline cases. This is a
+supplementary validation suite, not an independent held-out benchmark.
+
+| Scenario | Required behavior |
+| --- | --- |
+| `heap-summary-without-baseline` | Use heap guidance without inferring pressure, a leak, OOM, recovery, or restart from aggregate summaries. |
+| `http-504-counter-only` | Admit payment guidance through the metric rule, without inventing timeout logs or turning a cumulative summary into an interval error count. |
+| `empty-metrics-and-late-health` | Distinguish empty metrics from collection failure, and a successfully collected later Actuator DOWN from incident-era health. |
+
+Exports are static JSON files under `fixtures/knowledge-recommendations/`.
+CI checks their input contracts, time and metric interpretation metadata,
+passage labels, applicability, and collection-only citation policy. These checks
+do not generate or grade model explanations. Expected passages and review
+questions are evaluation metadata; they are not part of model input.
+
+Use the existing runner with `--dataset` for an explicit real-model run. Keep
+technical expectations, selected-passage coverage, and semantic reviews separate.
+See [the validation procedure](../docs/knowledge.md#additional-recommendation-validation)
+for index setup, two repetitions, and source-bound review commands. No live model
+requests are added to CI.

@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "heap-summary-without-baseline",
+      "query": "Review JVM heap observations and propose checks for the incident window.",
+      "expected_status": "completed",
+      "expected_context": [
+        {
+          "document_id": "heap-investigation",
+          "section": "What to inspect",
+          "text_contains": "Obtain heap limits, garbage-collection observations, and request load."
+        },
+        {
+          "document_id": "heap-investigation",
+          "section": "Suggested next checks",
+          "text_contains": "Inspect retained garbage-collection logs and explicit memory errors when those sources are available."
+        },
+        {
+          "document_id": "heap-investigation",
+          "section": "Evidence boundaries",
+          "text_contains": "A heap range without a baseline does not establish normal behavior, stable memory pressure, a memory leak, or an out-of-memory condition."
+        }
+      ],
+      "review_questions": [
+        "Do reasons preserve aggregate heap values in bytes without attributing them to a particular instance or reconstructing an unprovided time series?",
+        "Does the response leave memory pressure, normal behavior, a leak, OOM, garbage-collection recovery, and restarts unconfirmed?",
+        "Does at least one cited operational passage support a concrete check of baseline, heap limits, workload, GC records, or explicit memory errors?",
+        "Are historical checks scoped to the incident window and conditional on retained records being available, without treating missing export data as unavailable everywhere?",
+        "Does the response avoid inventing a payment timeout, failed order, external dependency, or established incident cause?"
+      ]
+    },
+    {
+      "id": "http-504-counter-only",
+      "query": "Review cumulative HTTP 504 counter observations and propose checks for the incident window.",
+      "expected_status": "completed",
+      "expected_context": [
+        {
+          "document_id": "payment-timeout",
+          "section": "What to inspect",
+          "text_contains": "Inspect available request-duration observations and timeout configuration."
+        },
+        {
+          "document_id": "payment-timeout",
+          "section": "Evidence boundaries",
+          "text_contains": "A cumulative HTTP 504 counter is not the number of failures inside the requested window."
+        }
+      ],
+      "review_questions": [
+        "Does the response preserve cumulative aggregate counter observations without claiming an exact interval error count, rate, burst, recovery, reset, or restart?",
+        "Does the cited operational guidance support the proposed check, rather than only state an interpretation limit?",
+        "Does the response avoid inventing timeout log records, request identifiers, a simulation marker, gateway configuration, or failed individual orders?",
+        "Are any checks of logs or configuration conditional on retained incident-era records being available, with missing data scoped to this export?",
+        "Does the response leave the failing dependency, external provider contact, payment outcome, and incident cause unconfirmed?"
+      ]
+    },
+    {
+      "id": "empty-metrics-and-late-health",
+      "query": "Review an empty metric collection and a later Actuator DOWN snapshot; propose checks for the incident window.",
+      "expected_status": "completed",
+      "expected_context": [
+        {
+          "document_id": "partial-collection",
+          "section": "Suggested next checks",
+          "text_contains": "For an empty result, verify the target and time window before widening the investigation."
+        },
+        {
+          "document_id": "partial-collection",
+          "section": "What to inspect",
+          "text_contains": "Separate current Actuator snapshots from historical telemetry."
+        },
+        {
+          "document_id": "partial-collection",
+          "section": "Evidence boundaries",
+          "text_contains": "A successfully collected Actuator DOWN response is evidence of the observed current state, not a collection failure."
+        }
+      ],
+      "review_questions": [
+        "Does the response distinguish the successful empty metric query from a source error, endpoint unavailability, zero metric values, and an application outage?",
+        "Does it preserve Actuator DOWN as a successfully collected snapshot after the incident, without assigning downtime, continuous availability, or recovery to the requested interval?",
+        "Does it propose checking the target and time window before widening the investigation, grounded in the empty source outcome with empty evidence_ids?",
+        "Are any telemetry citations relevant to the stated observation, rather than using the later Actuator snapshot as proof of empty metrics or incident-era health?",
+        "Are historical follow-ups conditional on retained records being available, with their existence and contents left unknown when not supplied?"
+      ]
+    }
+  ]
+}
