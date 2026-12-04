@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "request": {
+    "service": "order-service",
+    "environment": "local",
+    "start_time": "2026-11-01T12:00:00Z",
+    "end_time": "2026-11-01T12:05:00Z",
+    "description": "Review the metric collection result and the later health snapshot."
+  },
+  "report": {
+    "summary": "The metric query completed without samples; a later Actuator health snapshot was collected.",
+    "evidence": [
+      {
+        "id": "actuator-health",
+        "source": "actuator",
+        "service": "order-service",
+        "summary": "Current Actuator health snapshot: status=DOWN; HTTP 503. This is not historical incident data.",
+        "reference": "fixture:empty-metrics-and-late-health:actuator",
+        "start_time": "2026-11-01T12:15:00Z"
+      }
+    ],
+    "findings": [],
+    "hypotheses": [],
+    "recommended_checks": [],
+    "source_collections": [
+      {
+        "source": "metric",
+        "status": "empty",
+        "evidence_count": 0,
+        "duration_ms": 28,
+        "issues": [
+          "The configured metric query completed successfully without matching samples."
+        ]
+      },
+      {
+        "source": "actuator",
+        "status": "collected",
+        "evidence_count": 1,
+        "duration_ms": 11,
+        "issues": [
+          "The Actuator snapshot was collected after the incident window."
+        ]
+      }
+    ],
+    "missing_data": [
+      "The configured metric query returned no samples for the requested interval.",
+      "No incident-era health observations or request logs were supplied in this export.",
+      "Availability of retained observations in other systems was not checked."
+    ]
+  }
+}

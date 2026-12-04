@@ -718,6 +718,73 @@ applicability can change the context or skip generation. Evaluate those changes
 end to end using the appropriate snapshot for each run. Use the same review
 rubric for completed outputs.
 
+### Additional recommendation validation
+
+The separate [validation manifest](../evals/knowledge-recommendations-validation.json)
+adds metric-only heap and HTTP 504 counter cases, plus empty metric collection
+with a later Actuator DOWN snapshot. It keeps the seven-case baseline unchanged.
+These synthetic exports extend RAG coverage of known interpretation risks; they
+are not an independent held-out benchmark or a production-accuracy measurement.
+Once outputs guide a correction, keep them as regression examples.
+
+The heap case supplies no baseline, heap limits, GC records, or workload. The
+counter case supplies no logs or configuration: payment guidance must qualify
+through its metric applicability rule, and generated explanations must not invent
+a simulated timeout. The empty-result case records a successful metric query
+without samples and a successfully collected health snapshot after the incident.
+It must not be treated as a collector failure or historical application downtime.
+Case-specific questions cover these distinctions; only an explicit review can
+assess whether the generated explanations preserve them.
+
+Offline pytest checks validate the exports with the existing runner, resolve every
+labeled passage against prepared runbooks, and verify applicability. They also
+check registered metric interpretation, the late snapshot's time scope, and the
+empty-result instruction's prohibition on telemetry citations. Passing these
+checks does not demonstrate dense-search ranking or semantic correctness.
+
+For live validation, start Qdrant using the existing retrieval setup. Use a clean
+checkout, record its revision, build the preview index, and run two repetitions
+into distinct new directories. If testing uncommitted changes, preserve their
+contents as well: a base commit alone does not identify the tested working tree.
+The following commands can incur embedding and generation charges. The runner
+uses the same pinned model as the baseline; all three cases expect `completed`.
+Two runs can make up to six generation attempts, in addition to embedding calls.
+
+```bash
+mkdir -p data
+run_prefix=data/knowledge-recommendation-validation-01
+git rev-parse HEAD > "$run_prefix.revision.txt"
+
+uv run --env-file .env --locked --extra ingestion --extra retrieval \
+  python scripts/search_knowledge.py index --include-drafts --max-characters 2000 \
+  > "$run_prefix.index.json"
+
+for repeat in 1 2; do
+  uv run --env-file .env --locked --extra ingestion --extra retrieval \
+    python scripts/run_knowledge_baseline.py \
+    --dataset evals/knowledge-recommendations-validation.json \
+    --include-drafts --limit 20 --context-max-chunks 20 --context-max-bytes 24000 \
+    --output "$run_prefix-$repeat" || break
+done
+```
+
+The `20 / 20 / 24000` settings preserve the previous diagnostic run's budgets;
+they do not change or establish release defaults. Keep the model, corpus,
+character policy, and budgets fixed across both runs. Retain failed outputs;
+do not silently rerun cases until preferred answers appear. Record any retrieval
+ordering differences when comparing explanations.
+
+For each completed case in both run directories, use the saved `dataset.json`
+with the [offline passage evaluator](#offline-passage-coverage), then create and
+fill a separate [recommendation review](#offline-review-of-saved-recommendations).
+Answer the case-specific questions in review notes. An empty recommendation set
+still needs assessment of appropriateness and limitations. Report technical
+expectations, passage coverage, and semantic verdicts separately; useful passage
+coverage alone does not make an answer correct. A live result requires saved
+artifacts and review; adding this dataset does not itself record a live pass.
+Run the original baseline separately with the same settings when comparing a
+subsequent prompt, runbook, or retrieval change.
+
 ### Offline passage coverage
 
 Use the saved recommendation artifact to check which labeled passages survived
