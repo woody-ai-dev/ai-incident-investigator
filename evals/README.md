@@ -114,6 +114,12 @@ passage labels, applicability, and collection-only citation policy. These checks
 do not generate or grade model explanations. Expected passages and review
 questions are evaluation metadata; they are not part of model input.
 
+The three operational runbooks now have a recorded source review and are
+available in approved mode. The HTML/PDF examples remain draft references.
+Previous preview outputs describe their original corpus, not a validation of
+the newly approved snapshot. Rebuild the matching index before recording a new
+run; do not reuse preview artifacts as approved results.
+
 Use the existing runner with `--dataset` for an explicit real-model run. Keep
 technical expectations, selected-passage coverage, and semantic reviews separate.
 See [the validation procedure](../docs/knowledge.md#additional-recommendation-validation)

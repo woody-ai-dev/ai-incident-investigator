@@ -6,10 +6,10 @@
       "title": "Investigate a payment timeout",
       "service": "order-service",
       "environment": "local",
-      "owner": "project-maintainer",
-      "version": 4,
-      "status": "draft",
-      "reviewed_by": null,
+      "owner": "woody-ai-dev",
+      "version": 5,
+      "status": "approved",
+      "reviewed_by": "Codex source review (2026-12-05)",
       "applicability": [
         {"kind": "log_prefix", "prefix": "Payment request timed out (simulated):"},
         {"kind": "metric", "evidence_id": "metric-http-504-counter"}
@@ -21,10 +21,10 @@
       "title": "Investigate JVM heap observations",
       "service": "order-service",
       "environment": "local",
-      "owner": "project-maintainer",
-      "version": 1,
-      "status": "draft",
-      "reviewed_by": null,
+      "owner": "woody-ai-dev",
+      "version": 2,
+      "status": "approved",
+      "reviewed_by": "Codex source review (2026-12-05)",
       "applicability": [
         {"kind": "metric", "evidence_id": "metric-jvm-heap"}
       ],
@@ -35,10 +35,10 @@
       "title": "Investigate incomplete telemetry collection",
       "service": "order-service",
       "environment": "local",
-      "owner": "project-maintainer",
-      "version": 3,
-      "status": "draft",
-      "reviewed_by": null,
+      "owner": "woody-ai-dev",
+      "version": 4,
+      "status": "approved",
+      "reviewed_by": "Codex source review (2026-12-05)",
       "applicability": [
         {"kind": "collection_gap"}
       ],

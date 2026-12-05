@@ -2,8 +2,8 @@
 
 ## When to use
 
-Use this runbook when an investigation contains JVM heap observations
-or a hypothesis about memory pressure.
+Use this runbook when an investigation contains incident-era JVM heap
+observations. A memory-pressure hypothesis alone does not qualify it.
 
 Scope: order-service in the local demo environment.
 
@@ -19,6 +19,9 @@ Scope: order-service in the local demo environment.
 ## Evidence boundaries
 
 A minimum, maximum, and last value do not describe the full time series.
+
+Aggregate values can hide changes in individual targets.
+Evaluation timestamps are not original scrape timestamps.
 
 A heap range without a baseline does not establish normal behavior,
 stable memory pressure, a memory leak, or an out-of-memory condition.

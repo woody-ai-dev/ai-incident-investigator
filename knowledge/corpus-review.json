@@ -1,0 +1,167 @@
+{
+  "schema_version": 1,
+  "review_date": "2026-12-05",
+  "reviewer": "Codex source review (2026-12-05)",
+  "review_type": "Explicit Codex-assisted source review requested by the repository user; not independent human sign-off.",
+  "owner": "woody-ai-dev",
+  "service": "order-service",
+  "environment": "local",
+  "reviewed_implementation_commit": "61ba90e51cccccf0136d0354f912a9a52ca5c070",
+  "decision": "Approve the three reviewed Markdown runbooks as local-demo operational guidance. Keep HTML/PDF examples draft and reference-only.",
+  "reviewed_documents": [
+    {
+      "id": "heap-investigation",
+      "file": "runbooks/heap-investigation.md",
+      "version": 2,
+      "source_sha256": "1a14492e89fdef03e0e938d4d3d6175f4b9207ffe143464071b85197ce48c280",
+      "metadata": {
+        "id": "heap-investigation",
+        "title": "Investigate JVM heap observations",
+        "service": "order-service",
+        "environment": "local",
+        "owner": "woody-ai-dev",
+        "version": 2,
+        "status": "approved",
+        "reviewed_by": "Codex source review (2026-12-05)",
+        "applicability": [
+          {
+            "kind": "metric",
+            "evidence_id": "metric-jvm-heap"
+          }
+        ],
+        "document_type": "runbook",
+        "file": "runbooks/heap-investigation.md"
+      },
+      "sources": [
+        "src/ai_incident_investigator/investigations/metric_catalog.py",
+        "src/ai_incident_investigator/sources/prometheus.py",
+        "src/ai_incident_investigator/knowledge/applicability.py"
+      ],
+      "checks": [
+        "Admission requires the registered in-window metric-jvm-heap observation, not an unsupported memory-pressure hypothesis.",
+        "The producer sums heap bytes across targets and preserves min/max/last. A summary does not establish a leak, OOM, pressure, restart or GC recovery. Evaluation timestamps do not identify original scrape timestamps.",
+        "Follow-ups seek comparable baseline, limits, workload and available retained diagnostics. Heap dumps are not automatically requested or executed."
+      ]
+    },
+    {
+      "id": "partial-collection",
+      "file": "runbooks/partial-collection.md",
+      "version": 4,
+      "source_sha256": "e07aa78a3926a083045d78125216e109e81788a524e505b349e4f59b749d09ba",
+      "metadata": {
+        "id": "partial-collection",
+        "title": "Investigate incomplete telemetry collection",
+        "service": "order-service",
+        "environment": "local",
+        "owner": "woody-ai-dev",
+        "version": 4,
+        "status": "approved",
+        "reviewed_by": "Codex source review (2026-12-05)",
+        "applicability": [
+          {
+            "kind": "collection_gap"
+          }
+        ],
+        "instruction_conditions": [
+          {
+            "prefix": "For an error,",
+            "statuses": [
+              "error"
+            ],
+            "allow_evidence_ids": false
+          },
+          {
+            "prefix": "For an empty result,",
+            "statuses": [
+              "empty"
+            ],
+            "allow_evidence_ids": false
+          },
+          {
+            "prefix": "For partial coverage,",
+            "statuses": [
+              "partial"
+            ],
+            "allow_evidence_ids": false
+          }
+        ],
+        "document_type": "runbook",
+        "file": "runbooks/partial-collection.md"
+      },
+      "sources": [
+        "src/ai_incident_investigator/sources/collection.py",
+        "src/ai_incident_investigator/sources/prometheus.py",
+        "src/ai_incident_investigator/sources/actuator.py",
+        "src/ai_incident_investigator/investigations/reports.py",
+        "src/ai_incident_investigator/knowledge/applicability.py",
+        "src/ai_incident_investigator/llm/knowledge_recommender.py"
+      ],
+      "checks": [
+        "Admission requires an explicit non-collected source outcome. An omitted source_collections value is not a collection-gap signal.",
+        "Elapsed duration does not timestamp the attempt or establish incident-era source availability. Empty query results and collector errors are distinct. A validated Actuator DOWN/HTTP 503 can be successfully collected.",
+        "Error, empty and partial paragraphs match recorded status conditions and prohibit telemetry citations. Retained observations remain conditional; later snapshots do not recover unrecorded history."
+      ]
+    },
+    {
+      "id": "payment-timeout",
+      "file": "runbooks/payment-timeout.md",
+      "version": 5,
+      "source_sha256": "a89143c8e851f4fca3ff8f2231508f6e2a30e6ae910d9c33832755788542666d",
+      "metadata": {
+        "id": "payment-timeout",
+        "title": "Investigate a payment timeout",
+        "service": "order-service",
+        "environment": "local",
+        "owner": "woody-ai-dev",
+        "version": 5,
+        "status": "approved",
+        "reviewed_by": "Codex source review (2026-12-05)",
+        "applicability": [
+          {
+            "kind": "log_prefix",
+            "prefix": "Payment request timed out (simulated):"
+          },
+          {
+            "kind": "metric",
+            "evidence_id": "metric-http-504-counter"
+          }
+        ],
+        "document_type": "runbook",
+        "file": "runbooks/payment-timeout.md"
+      },
+      "sources": [
+        "demo-services/order-service/src/main/java/dev/woody/demo/orders/service/SimulatedPaymentGateway.java",
+        "demo-services/order-service/src/main/java/dev/woody/demo/orders/exception/ApiExceptionHandler.java",
+        "demo-services/order-service/src/main/java/dev/woody/demo/orders/configuration/properties/DemoProperties.java",
+        "src/ai_incident_investigator/investigations/metric_catalog.py",
+        "src/ai_incident_investigator/knowledge/applicability.py"
+      ],
+      "checks": [
+        "The simulator throws on PAYMENT_TIMEOUT and ApiExceptionHandler emits the exact simulated timeout prefix and HTTP 504. application.yaml defaults to normal while Compose configures payment-timeout; neither file establishes incident-era configuration.",
+        "Admission matches the in-window simulated-log prefix or registered cumulative HTTP 504 metric. The output instruction now describes supplied observations, including metric-only cases.",
+        "Counters do not establish interval counts or cause. Source simulation capability is separate from timestamped incident configuration. Suggested checks do not execute retries or other mutations."
+      ]
+    }
+  ],
+  "deferred_documents": [
+    {
+      "id": "service-overview",
+      "file": "knowledge/service-overview.html",
+      "status": "draft",
+      "reason": "Reference-only architecture example; deferred from the minimal operational corpus. Its simulator implementation description is not incident-era configuration evidence."
+    },
+    {
+      "id": "configuration-reference",
+      "file": "knowledge/configuration-reference.pdf",
+      "status": "draft",
+      "reason": "Both inspected pages identify the embedded document as Draft corpus document, version 1. Retain it as a draft reference example; no binary rewrite or implicit approval."
+    }
+  ],
+  "limitations": [
+    "Approval is scoped to order-service/local guidance, not production deployment or model accuracy.",
+    "The reviewer records an AI source review, not a claimed maintainer or independent human signature.",
+    "The referenced commit identifies the implementation reviewed; runbook bytes and metadata are separately bound above.",
+    "No retrieval budgets, ranking defaults or prompt were changed. Every new approval requires rebuilding the appropriate index; no preview fallback.",
+    "Source-bound tests check record consistency and passage availability, not semantic correctness of generated explanations."
+  ]
+}

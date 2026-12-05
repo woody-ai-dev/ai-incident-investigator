@@ -73,6 +73,31 @@ enforce the editorial workflow. Catalog schema and document versions have separa
 meanings. SHA-256 identifies original file bytes, not trustworthiness; line-ending
 changes therefore change the hash.
 
+### Reviewed local-demo corpus
+
+The [source-review record](../knowledge/corpus-review.json) approves three
+Markdown runbooks for `order-service / local`: payment timeout version 5,
+heap investigation version 2, and incomplete collection version 4. The repository
+maintainer identity is `woody-ai-dev`. `reviewed_by` names the actual reviewer,
+`Codex source review (2026-12-05)`; this is an explicitly requested AI source
+review, not independent human sign-off or a claim about model accuracy.
+
+The record identifies the implementation commit inspected, source paths,
+reasoning, exact document hashes, and reviewed metadata including applicability
+and instruction conditions. CI checks that approved documents still match that
+record. It does not authenticate the reviewer or verify semantic claims. When
+content or admission policy changes, return the document to draft, increment its
+version, review it again, and update the record before approving it again.
+
+The HTML architecture example and PDF configuration reference remain draft and
+reference-only (`applicability: []`). They are not required for the approved
+operational corpus. Preview can include them for extraction and search experiments;
+approval does not spread from an imported runbook to another document.
+
+Use the default approved mode for the commands below. Approval changes chunk IDs
+and collection names, so rebuild the approved index; an old preview collection
+cannot supply it. The HTTP investigation pipeline still does not consume RAG.
+
 ## Markdown ingestion
 
 The original `load_corpus()` validates all runbook entries and files, including
@@ -104,7 +129,7 @@ Prepare approved runbooks or explicitly preview drafts:
 
 ```bash
 uv run --locked python scripts/ingest_runbooks.py
-uv run --locked python scripts/ingest_runbooks.py --include-drafts
+uv run --locked python scripts/ingest_runbooks.py
 ```
 
 ## HTML and PDF extraction
@@ -150,10 +175,10 @@ uv run --locked --extra ingestion python scripts/ingest_knowledge.py
 uv run --locked --extra ingestion python scripts/ingest_knowledge.py --include-drafts
 ```
 
-The committed sample corpus contains five draft documents: three Markdown
-runbooks and the HTML/PDF examples. The default command therefore returns no
-documents; preview includes them and marks its output as `mode=preview`. Preview
-output must not be treated as an approved search index.
+The default command selects the three reviewed Markdown runbooks. Explicit
+preview includes all five documents, including the two draft HTML/PDF examples,
+and marks its output as `mode=preview`. Preview output must not be treated as an
+approved search index. The default Markdown-only path needs no conversion extra.
 
 ## Evidence and evaluation boundaries
 
@@ -214,8 +239,9 @@ Qdrant, so those tests are skipped unless a dedicated test instance is provided.
 ## Retrieval chunk preparation
 
 Run `uv run --locked --extra ingestion python scripts/prepare_knowledge.py` to prepare
-approved documents, or add `--include-drafts` for explicit preview. All committed
-documents are drafts, so the default output is empty.
+approved documents, or add `--include-drafts` for explicit preview. The default
+output contains the three reviewed runbooks; preview also includes the draft
+HTML/PDF examples.
 
 The initial policy limits each chunk to 2,000 Python characters. `--max-characters`
 accepts values from 64 through 6,000. This is a character budget, not a model token
@@ -232,7 +258,8 @@ whitespace between prose fragments can be omitted; each returned fragment remain
 an exact source slice.
 
 Chunk IDs include content, metadata, policy, provenance and processing versions.
-Changing these inputs changes the identity. Preview output remains draft context.
+Changing these inputs changes the identity. Preview output remains explicitly
+experimental even when some included documents have been approved.
 Embedding input assembly must enforce its selected model's token budget, including
 any added titles or prefixes. Retrieval quality and chunk-size tuning require
 subsequent evaluation.
@@ -252,18 +279,20 @@ docker compose -f compose.yaml -f compose.knowledge.yaml up -d qdrant
 Index approved documents, or explicitly use the separate preview namespace:
 
 ```bash
-uv run --locked --extra ingestion --extra retrieval \
+uv run --env-file .env --locked --extra ingestion --extra retrieval \
   python scripts/search_knowledge.py index
 
 uv run --env-file .env --locked --extra ingestion --extra retrieval \
-  python scripts/search_knowledge.py index --include-drafts
-
-uv run --env-file .env --locked --extra ingestion --extra retrieval \
-  python scripts/search_knowledge.py search --include-drafts \
+  python scripts/search_knowledge.py search \
   --query "payment timeout" --service order-service --environment local
+
+# Optional experimental namespace, including draft references:
+uv run --env-file .env --locked --extra ingestion --extra retrieval \
+  python scripts/search_knowledge.py index --include-drafts
 ```
 
-The preview commands need `OPENAI_API_KEY`. They send embedding text (title,
+Index and search commands in either mode need `OPENAI_API_KEY` for nonempty
+eligible input. They send embedding text (title,
 section and content) or the search query to OpenAI and incur embedding API usage.
 `LLM_ENABLED` controls incident generation; this explicit CLI operation is separate.
 Successful CLI output reports `embedding_total_tokens`; it is not a billing ledger.
@@ -304,14 +333,15 @@ Evaluate the already-built current snapshot with the committed query labels:
 
 ```bash
 uv run --env-file .env --locked --extra ingestion --extra retrieval \
-  python scripts/evaluate_knowledge.py --include-drafts --k 5
+  python scripts/evaluate_knowledge.py --k 5
 ```
 
 This explicit command can make billable embedding API requests for scoped queries.
 It does not build or modify the index. Run the index command first with the same
-corpus mode and character budget. All committed positive examples are drafts;
-without `--include-drafts`, missing positive documents are an error before any
-external client is created. Approval is never changed automatically.
+corpus mode and character budget. The positive document labels refer to reviewed
+runbooks, so the default approved corpus can supply them. Missing positive
+documents are an error before any external client is created. Approval is never
+changed automatically by evaluation or indexing.
 
 The command prints one JSON report after a complete successful evaluation. It
 records dataset/corpus fingerprints, collection, embedding configuration, chunk
@@ -350,7 +380,7 @@ The `context` subcommand searches the current snapshot and assembles whole chunk
 
 ```bash
 uv run --env-file .env --locked --extra ingestion --extra retrieval \
-  python scripts/search_knowledge.py context --include-drafts \
+  python scripts/search_knowledge.py context \
   --query "payment timeout" --service order-service --environment local \
   --limit 10 --context-max-chunks 3 --context-max-bytes 12000
 ```
@@ -403,17 +433,17 @@ Older exports without collection outcomes provide `source_collections: null`.
 These outcomes describe collection and have no evidence IDs. In particular,
 returned `up` samples can coexist with partial metric collection.
 
-Build the matching knowledge snapshot first. The committed sample documents are
-still drafts, so a demonstration requires explicit preview:
+Build the matching approved knowledge snapshot first. Draft preview remains an
+explicit optional mode; it is not needed for the reviewed runbooks:
 
 ```bash
 uv run --env-file .env --locked --extra ingestion --extra retrieval \
-  python scripts/search_knowledge.py index --include-drafts
+  python scripts/search_knowledge.py index
 
 uv run --env-file .env --locked --extra ingestion --extra retrieval \
   python scripts/recommend_knowledge.py \
   --investigation data/investigation-report.json \
-  --query "simulated payment timeout" --include-drafts \
+  --query "simulated payment timeout" \
   > data/knowledge-recommendations.json
 ```
 
@@ -650,19 +680,20 @@ CI validates the exports against the CLI's input contract. For a live baseline,
 use a clean checkout and start Qdrant as described in
 [Dense retrieval with Qdrant](#dense-retrieval-with-qdrant). Build the index
 explicitly, then run all cases into a new directory. Both commands can
-incur OpenAI usage. The runner defaults to approved documents. The committed
-sample documents are drafts, so both commands below use explicit preview.
+incur OpenAI usage. The runner defaults to the three reviewed runbooks. The
+commands below use approved mode; older preview results identify a different
+corpus snapshot and must not be presented as results for this approved corpus.
 
 ```bash
 mkdir -p data
 run_dir=data/knowledge-recommendation-baseline-01
 
 uv run --env-file .env --locked --extra ingestion --extra retrieval \
-  python scripts/search_knowledge.py index --include-drafts --max-characters 2000 \
+  python scripts/search_knowledge.py index --max-characters 2000 \
   > "$run_dir.index.json"
 
 uv run --env-file .env --locked --extra ingestion --extra retrieval \
-  python scripts/run_knowledge_baseline.py --include-drafts --output "$run_dir"
+  python scripts/run_knowledge_baseline.py --output "$run_dir"
 ```
 
 The runner validates the dataset and every export before starting generation.
@@ -743,7 +774,7 @@ empty-result instruction's prohibition on telemetry citations. Passing these
 checks does not demonstrate dense-search ranking or semantic correctness.
 
 For live validation, start Qdrant using the existing retrieval setup. Use a clean
-checkout, record its revision, build the preview index, and run two repetitions
+checkout, record its revision, build the approved index, and run two repetitions
 into distinct new directories. If testing uncommitted changes, preserve their
 contents as well: a base commit alone does not identify the tested working tree.
 The following commands can incur embedding and generation charges. The runner
@@ -756,14 +787,14 @@ run_prefix=data/knowledge-recommendation-validation-01
 git rev-parse HEAD > "$run_prefix.revision.txt"
 
 uv run --env-file .env --locked --extra ingestion --extra retrieval \
-  python scripts/search_knowledge.py index --include-drafts --max-characters 2000 \
+  python scripts/search_knowledge.py index --max-characters 2000 \
   > "$run_prefix.index.json"
 
 for repeat in 1 2; do
   uv run --env-file .env --locked --extra ingestion --extra retrieval \
     python scripts/run_knowledge_baseline.py \
     --dataset evals/knowledge-recommendations-validation.json \
-    --include-drafts --limit 20 --context-max-chunks 20 --context-max-bytes 24000 \
+    --limit 20 --context-max-chunks 20 --context-max-bytes 24000 \
     --output "$run_prefix-$repeat" || break
 done
 ```
@@ -828,14 +859,14 @@ context_dir=data/knowledge-context-01
 mkdir -p "$context_dir"
 
 uv run --env-file .env --locked --extra ingestion --extra retrieval \
-  python scripts/recommend_knowledge.py --context-only --include-drafts \
+  python scripts/recommend_knowledge.py --context-only \
   --investigation "evals/fixtures/knowledge-recommendations/$case_id.json" \
   --query "Payment timeout with Prometheus scrape success and a later Actuator health snapshot." \
   --limit 10 --max-characters 2000 --context-max-chunks 5 --context-max-bytes 12000 \
   > "$context_dir/context-only.json"
 
 uv run --locked --extra ingestion --extra retrieval \
-  python scripts/prepare_knowledge.py --include-drafts --max-characters 2000 \
+  python scripts/prepare_knowledge.py --max-characters 2000 \
   > "$context_dir/prepared-chunks.json"
 
 uv run --locked --no-sync python scripts/evaluate_knowledge_context.py \
@@ -854,7 +885,7 @@ the case's expected generation result was not tested.
 #### Compare candidate and context budgets
 
 Use the same corpus, export, query, and index for each variant. Start Qdrant and
-build the preview index as described above. Each capture below can incur
+build the approved index as described above. Each capture below can incur
 query-embedding usage. The evaluator reads the saved files locally.
 
 ```bash
@@ -864,14 +895,14 @@ budget_dir=data/knowledge-context-budgets-01
 mkdir "$budget_dir"
 
 uv run --locked --extra ingestion --extra retrieval \
-  python scripts/prepare_knowledge.py --include-drafts --max-characters 2000 \
+  python scripts/prepare_knowledge.py --max-characters 2000 \
   > "$budget_dir/prepared-chunks.json"
 
 capture_context() {
   local name="$1" limit="$2" chunks="$3" bytes="$4"
 
   uv run --env-file .env --locked --extra ingestion --extra retrieval \
-    python scripts/recommend_knowledge.py --context-only --include-drafts \
+    python scripts/recommend_knowledge.py --context-only \
     --investigation evals/fixtures/knowledge-recommendations/scrape-and-late-health.json \
     --query "Payment timeout with Prometheus scrape success and a later Actuator health snapshot." \
     --max-characters 2000 --limit "$limit" \
@@ -904,7 +935,7 @@ budget above:
 
 ```bash
 uv run --env-file .env --locked --extra ingestion --extra retrieval \
-  python scripts/run_knowledge_baseline.py --include-drafts \
+  python scripts/run_knowledge_baseline.py \
   --limit 20 --context-max-chunks 20 --context-max-bytes 24000 \
   --output data/knowledge-recommendation-larger-budget-01
 ```
@@ -915,11 +946,11 @@ support, input usage, and response quality before choosing release defaults.
 #### Diagnose a missing passage
 
 Save a prepared snapshot alongside the run, using the same corpus checkout,
-draft mode, and character policy as the index. For the preview run above:
+corpus mode, and character policy as the index. For the approved run above:
 
 ```bash
 uv run --locked --extra ingestion --extra retrieval \
-  python scripts/prepare_knowledge.py --include-drafts --max-characters 2000 \
+  python scripts/prepare_knowledge.py --max-characters 2000 \
   > "$run_dir/prepared-chunks.json"
 
 uv run --locked --no-sync python scripts/evaluate_knowledge_context.py \
@@ -951,12 +982,13 @@ budget omission. The report records the SHA-256 of the supplied snapshot.
 
 Compare two character limits before building another vector index. The command
 loads the selected corpus once and applies both policies to those same documents.
-All committed documents are drafts, so this example uses explicit preview.
+This example uses the reviewed runbooks. Add `--include-drafts` only when
+deliberately comparing the larger experimental corpus.
 
 ```bash
 mkdir -p data
 uv run --locked --extra ingestion python scripts/compare_knowledge_chunking.py \
-  --include-drafts --reference-max-characters 2000 --candidate-max-characters 512 \
+  --reference-max-characters 2000 --candidate-max-characters 512 \
   > data/knowledge-chunking-2000-vs-512.json
 ```
 

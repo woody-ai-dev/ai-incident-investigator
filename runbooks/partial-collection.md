@@ -2,8 +2,9 @@
 
 ## When to use
 
-Use this runbook when a source outcome is partial, empty, disabled,
-skipped, error, or not recorded, or when coverage gaps are reported.
+Use this runbook when a recorded source collection outcome is partial,
+empty, disabled, skipped, error, or not_recorded.
+An omitted source outcome alone does not qualify it.
 
 Scope: order-service in the local demo environment.
 
@@ -20,6 +21,10 @@ Scope: order-service in the local demo environment.
 ## Evidence boundaries
 
 A collector error is not proof that the application is unhealthy.
+
+A collection error describes the collection attempt. Without attempt
+timestamps, it does not place source unavailability in the incident interval.
+Collection duration is elapsed time, not the timestamp of that attempt.
 
 An empty result is not proof that the incident did not happen.
 
