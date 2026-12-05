@@ -71,7 +71,8 @@
       "Prometheus returned no samples for jvm-heap; absence of data does not mean zero.",
       "Prometheus returned no samples for http-504-counter; absence of data does not mean zero.",
       "The Actuator snapshot was collected after the incident window.",
-      "Historical health observations and distributed traces are unavailable."
+      "Historical health observations and distributed traces were not supplied in this export.",
+      "Availability of retained historical health observations and distributed traces in other systems was not checked."
     ]
   }
 }

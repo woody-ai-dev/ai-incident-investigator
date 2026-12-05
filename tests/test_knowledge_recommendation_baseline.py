@@ -5,6 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from ai_incident_investigator.investigations.evidence_context import evidence_time_scope
+from ai_incident_investigator.investigations.reports import CollectionStatus, EvidenceSource
 from ai_incident_investigator.knowledge.applicability import applicable_hits
 from ai_incident_investigator.knowledge.documents import KnowledgeMetadata
 from ai_incident_investigator.knowledge.extraction import LocalDocumentExtractor
@@ -164,3 +165,28 @@ def test_scrape_case_admits_labeled_partial_collection_passage() -> None:
         recommendation_schema(
             [item.id for item in investigation.report.evidence], choices
         ).model_validate(invalid)
+
+
+def test_scrape_case_distinguishes_export_omissions_from_unknown_retention() -> None:
+    case = next(case for case in DATASET.cases if case.id == "scrape-and-late-health")
+    investigation = load_export(case)
+    report = investigation.report
+    # These statements define the synthetic case, not automatic semantic grading.
+    assert (
+        "Historical health observations and distributed traces were not supplied in this export."
+        in report.missing_data
+    )
+    assert (
+        "Availability of retained historical health observations and distributed traces "
+        "in other systems was not checked."
+    ) in report.missing_data
+    assert "Historical health observations and distributed traces are unavailable." not in (
+        report.missing_data
+    )
+    assert {item.id for item in report.evidence} == {"log-1", "metric-up", "actuator-health"}
+    snapshot = next(item for item in report.evidence if item.source == EvidenceSource.ACTUATOR)
+    assert evidence_time_scope(investigation.request, snapshot).value == "after_window"
+    outcomes = {item.source: item for item in report.source_collections or ()}
+    assert outcomes[EvidenceSource.METRIC].status == CollectionStatus.PARTIAL
+    assert outcomes[EvidenceSource.METRIC].evidence_count == 1
+    assert outcomes[EvidenceSource.ACTUATOR].status == CollectionStatus.COLLECTED
