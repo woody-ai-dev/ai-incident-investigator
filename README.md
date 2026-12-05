@@ -430,8 +430,11 @@ report only in memory. Queues, traces, RAG in the investigation API,
 automated fixes, and notifications are not implemented. See
 [all collection and analysis limits](docs/limitations.md) and the
 [real-model validation record](docs/validation/2026-10-18-analysis-boundaries.md).
-A draft [knowledge corpus](docs/knowledge.md) supports local Markdown, HTML, and
+A [knowledge corpus](docs/knowledge.md) supports local Markdown, HTML, and
 text-native PDF extraction and a separate dense-search CLI backed by Qdrant.
+Three local-demo runbooks have recorded Codex source reviews and are selected
+in approved mode. The HTML/PDF reference examples remain draft and require
+explicit preview; source approval is not a model-accuracy measurement.
 Retrieval evaluation reports a baseline on manual document labels. A separate RAG
 CLI generates cited recommended checks from exports. Reranking, calibrated
 relevance thresholds, and retrieval integration into the HTTP investigation

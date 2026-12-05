@@ -2,8 +2,9 @@
 
 ## When to use
 
-Use this runbook when order-service logs contain a payment timeout or
-an investigation contains HTTP 504 counter observations.
+Use this runbook when incident-era order-service logs contain the explicit
+simulated payment-timeout marker, or when the investigation contains
+incident-era HTTP 504 counter observations.
 
 Scope: the local demo environment.
 
@@ -51,5 +52,5 @@ or claim that a suggested check has already been executed.
 
 ## Expected investigation output
 
-Describe the observed timeout, cite its telemetry evidence, and state
+Describe the supplied observations, cite their telemetry evidence, and state
 which additional observations are needed to distinguish possible causes.
