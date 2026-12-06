@@ -595,6 +595,23 @@ interpretation limits. Current `source_collections` entries do not record attemp
 timestamps; `duration_ms` is elapsed collection time. The requested incident
 interval identifies the telemetry query scope and does not date endpoint failures.
 Collection outcomes therefore do not establish incident-era source availability.
+For instructions admitted by authored `instruction_conditions` that also prohibit
+telemetry citations, the server builds the final check reason from the matching
+source/status pairs. It states that
+collection outcomes have no attempt timestamps and that the incident window does
+not date them. It does not copy free-text issues, durations, or the model's proposed
+reason into that reason. Matching sources are ordered deterministically, and
+unrelated source outcomes are excluded. Instructions that allow telemetry
+citations retain their model-generated reasons, which may need those observations.
+
+The model still selects the instruction and fills its plan using the existing
+provider schema. For a collection-only status-conditioned instruction, its proposed
+reason is replaced during server rendering. Original issues remain in the exported
+investigation and model input. Other reasons and overall limitations remain
+model-generated and require semantic review; this is not a general validator for
+temporal claims. No document approval, corpus fingerprint, or public JSON schema
+changes as a result of this rendering policy.
+
 An independent timestamped observation can describe its own time without dating
 the collection attempt or establishing continuous availability. These limits also
 apply to legacy exports without recorded collection outcomes. The public export
