@@ -158,6 +158,8 @@ def test_scrape_case_admits_labeled_partial_collection_passage() -> None:
     assert check.action == HISTORICAL_CHECK_CONDITION + partial_check.text
     assert check.knowledge_ids == (partial_check.knowledge_id,)
     assert check.evidence_ids == ()
+    assert partial_check.collection_reason is not None
+    assert check.reason == partial_check.collection_reason
 
     invalid = plan.model_dump(mode="json")
     invalid["checks"][0]["evidence_ids"] = ["metric-up"]

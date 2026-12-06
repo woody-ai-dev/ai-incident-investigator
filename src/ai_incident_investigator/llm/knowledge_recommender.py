@@ -51,6 +51,7 @@ class KnowledgeInstruction:
     knowledge_id: str
     text: str
     allow_evidence_ids: bool = True
+    collection_reason: str | None = None
 
 
 class RecommendationChoice(KnowledgeModel):
@@ -99,7 +100,6 @@ def instruction_choices(
     context: KnowledgeContext, source_collections: Sequence[SourceCollection] | None = None
 ) -> tuple[KnowledgeInstruction, ...]:
     choices = []
-    statuses = {item.status for item in source_collections or ()}
     for hit in context.chunks:
         normalized = hit.chunk.content.replace("\r\n", "\n").replace("\r", "\n")
         for paragraph in re.split(r"\n\s*\n", normalized):
@@ -109,35 +109,63 @@ def instruction_choices(
                 for condition in hit.chunk.document.instruction_conditions or ()
                 if paragraph.startswith(condition.prefix)
             ]
-            if conditions and not any(
-                statuses.intersection(condition.statuses) for condition in conditions
-            ):
+            matching_outcomes = [
+                outcome
+                for outcome in source_collections or ()
+                if any(outcome.status in condition.statuses for condition in conditions)
+            ]
+            if conditions and not matching_outcomes:
                 continue
             # Keep complete conditions and negations, reserving room for the condition.
             if paragraph and not paragraph.startswith("#") and len(paragraph) <= 3800:
+                allow_evidence_ids = all(item.allow_evidence_ids for item in conditions)
                 choices.append(
                     KnowledgeInstruction(
                         hit.chunk.id,
                         paragraph,
-                        allow_evidence_ids=all(item.allow_evidence_ids for item in conditions),
+                        allow_evidence_ids=allow_evidence_ids,
+                        collection_reason=(
+                            _collection_reason(matching_outcomes)
+                            if conditions and not allow_evidence_ids
+                            else None
+                        ),
                     )
                 )
     return tuple(choices)
 
 
+def _collection_reason(outcomes: Sequence[SourceCollection]) -> str:
+    recorded = ", ".join(
+        f"{item.source.value}={item.status.value}"
+        for item in sorted(outcomes, key=lambda item: item.source.value)
+    )
+    return (
+        f"The export records collection outcomes: {recorded}. "
+        "Source collection outcomes do not include attempt timestamps; "
+        "the requested incident window does not establish when these outcomes occurred."
+    )
+
+
 def render_recommendations(
     plan: RecommendationPlan, instructions: Sequence[KnowledgeInstruction]
 ) -> KnowledgeRecommendations:
-    return KnowledgeRecommendations(
-        checks=tuple(
+    checks: list[KnowledgeCheck] = []
+    for check in plan.checks:
+        instruction = instructions[check.instruction_index]
+        checks.append(
             KnowledgeCheck(
-                action=HISTORICAL_CHECK_CONDITION + instructions[check.instruction_index].text,
-                reason=check.reason,
+                action=HISTORICAL_CHECK_CONDITION + instruction.text,
+                reason=(
+                    instruction.collection_reason
+                    if instruction.collection_reason is not None
+                    else check.reason
+                ),
                 evidence_ids=check.evidence_ids,
-                knowledge_ids=(instructions[check.instruction_index].knowledge_id,),
+                knowledge_ids=(instruction.knowledge_id,),
             )
-            for check in plan.checks
-        ),
+        )
+    return KnowledgeRecommendations(
+        checks=tuple(checks),
         limitations=plan.limitations,
     )
 
