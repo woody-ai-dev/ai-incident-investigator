@@ -120,6 +120,14 @@ Previous preview outputs describe their original corpus, not a validation of
 the newly approved snapshot. Rebuild the matching index before recording a new
 run; do not reuse preview artifacts as approved results.
 
+The baseline's `scrape-and-late-health` fixture now distinguishes records omitted
+from its export from unchecked retention elsewhere. Its earlier unqualified
+`unavailable` statement was ambiguous against the existing review question.
+This is a correction to synthetic input data, not a new model guardrail. Preserve
+the old results and compare both inputs with fixed model, prompt, corpus and
+budgets. Keep the source-unreachable control: explicitly reported endpoint
+unavailability is a different fact and must not be rewritten as an omission.
+
 Use the existing runner with `--dataset` for an explicit real-model run. Keep
 technical expectations, selected-passage coverage, and semantic reviews separate.
 See [the validation procedure](../docs/knowledge.md#additional-recommendation-validation)

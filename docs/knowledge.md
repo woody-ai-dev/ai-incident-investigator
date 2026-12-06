@@ -641,6 +641,25 @@ telemetry runbook applicable. The later Actuator snapshot was collected
 successfully and has its own time limitation. Passage coverage measures which
 applicable guidance actually reaches the context.
 
+This fixture describes historical health observations and traces as not supplied
+in the export, with retention in other systems unchecked. It previously called
+them `unavailable` without recording how that availability had been established.
+That wording conflicted with the case's export-scope review question. Correcting
+the synthetic input removes this ambiguity; it does not prove that a model can
+always preserve availability scope. The original saved response must remain
+available, and its wording alone cannot distinguish a model inference error
+from repetition of that ambiguous input claim.
+
+When validating this correction, compare the old and new input with the same
+query, model, prompt, approved corpus and context budgets. Preserve both export
+hashes and inspect the serialized model inputs: only `missing_data` should differ
+for a comparison with identical selected context. Keep the existing scope review
+questions unchanged. Evaluate the source-unreachable control too: its explicitly
+reported endpoint unavailability during collection must remain visible. Do not
+normalize every occurrence of `unavailable` or silently relabel actual source
+errors as omitted data. Changed input bytes require new artifacts and reviews;
+older results are not semantic scores for the corrected fixture.
+
 Two additional controls use the same simulated-timeout query. The
 `simulated-timeout-recorded-config` export adds an independent incident-era
 configuration log. The `simulated-timeout-retained-records` export adds an archive
