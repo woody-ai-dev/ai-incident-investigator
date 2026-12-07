@@ -18,6 +18,8 @@ from ai_incident_investigator.knowledge.embeddings import (
 )
 from ai_incident_investigator.knowledge.loader import CorpusError
 from ai_incident_investigator.knowledge.recommendations import (
+    DEFAULT_RECOMMENDATION_CONTEXT_POLICY,
+    DEFAULT_RECOMMENDATION_LIMIT,
     MAX_EXPORT_BYTES,
     NO_APPLICABLE_KNOWLEDGE_ISSUE,
     NO_ELIGIBLE_KNOWLEDGE_ISSUE,
@@ -33,7 +35,6 @@ from ai_incident_investigator.knowledge.retrieval_chunks import (
     prepare_corpus_chunks,
 )
 from ai_incident_investigator.knowledge.retrieval_context import (
-    DEFAULT_CONTEXT_POLICY,
     ContextAssembly,
     ContextError,
     ContextPolicy,
@@ -70,10 +71,14 @@ def main() -> None:
         action="store_true",
         help="Retrieve and validate recommendation context without generating checks.",
     )
-    parser.add_argument("--limit", type=int, default=10)
+    parser.add_argument("--limit", type=int, default=DEFAULT_RECOMMENDATION_LIMIT)
     parser.add_argument("--max-characters", type=int, default=DEFAULT_POLICY.max_characters)
-    parser.add_argument("--context-max-bytes", type=int, default=DEFAULT_CONTEXT_POLICY.max_bytes)
-    parser.add_argument("--context-max-chunks", type=int, default=DEFAULT_CONTEXT_POLICY.max_chunks)
+    parser.add_argument(
+        "--context-max-bytes", type=int, default=DEFAULT_RECOMMENDATION_CONTEXT_POLICY.max_bytes
+    )
+    parser.add_argument(
+        "--context-max-chunks", type=int, default=DEFAULT_RECOMMENDATION_CONTEXT_POLICY.max_chunks
+    )
     parser.add_argument("--qdrant-url", default=os.getenv("QDRANT_URL", "http://127.0.0.1:6333"))
     parser.add_argument("--model", default=os.getenv("OPENAI_MODEL", "gpt-4.1-mini-2025-04-14"))
     args = parser.parse_args()

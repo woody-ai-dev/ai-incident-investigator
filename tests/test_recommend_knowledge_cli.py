@@ -112,6 +112,7 @@ def test_draft_only_corpus_is_skipped_without_external_clients(
     assert output["embedding_total_tokens"] == 0
     assert output["generation_usage"] is None
     assert output["assembly"]["context"]["chunks"] == []
+    assert output["assembly"]["policy"] == {"max_chunks": 20, "max_bytes": 24000}
     assert (root / "incident.json").read_bytes() == original
 
 
