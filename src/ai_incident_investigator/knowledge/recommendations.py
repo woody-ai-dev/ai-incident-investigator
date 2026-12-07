@@ -13,11 +13,14 @@ from ai_incident_investigator.knowledge.models import KnowledgeModel
 from ai_incident_investigator.knowledge.retrieval_context import (
     ChunkId,
     ContextAssembly,
+    ContextPolicy,
     NonNegativeInt,
 )
 from ai_incident_investigator.usage.models import LLMUsage
 
 MAX_EXPORT_BYTES = 1_000_000
+DEFAULT_RECOMMENDATION_LIMIT = 20
+DEFAULT_RECOMMENDATION_CONTEXT_POLICY = ContextPolicy(max_chunks=20, max_bytes=24_000)
 NO_ELIGIBLE_KNOWLEDGE_ISSUE = "No eligible knowledge documents for the requested scope."
 NO_APPLICABLE_KNOWLEDGE_ISSUE = "No retrieved knowledge documents match the recorded observations."
 Sha256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]

@@ -393,6 +393,8 @@ needs no API key or Qdrant connection and produces an empty scoped context.
 chunks. Both accept values from 1 through 20. The context byte budget defaults to
 12000 and accepts values from 512 through 24000. These are initial operational
 bounds, not empirically optimized retrieval settings or model token limits.
+The recommendation CLI uses the separately evaluated recommendation profile
+described below; changing it does not change this general-purpose context command.
 
 The output's `assembly.context` records scope, approved/preview mode and full source
 chunks, including scores, source hashes and extraction provenance. `payload_bytes`
@@ -451,6 +453,23 @@ This is an explicit billable operation: it can send the query for embedding, the
 send original observations and selected document text for recommendation generation.
 `LLM_ENABLED` controls the existing API analysis, not this manual CLI operation.
 The existing default generation model is retained; `--model` overrides it.
+The recommendation CLI and baseline runner share defaults of 20 retrieved
+candidates, at most 20 selected chunks, and 24,000 UTF-8 context bytes. Chunking
+remains at 2,000 characters. The [budget evaluation record](validation/2026-12-07-rag-budgets.json)
+compares eight profiles on frozen rankings for both committed recommendation
+datasets. The previous `10 / 5 / 12000` profile lost labeled passages in three
+cases. Raising candidate count alone did not fix those context omissions.
+
+The chosen `20 / 20 / 24000` profile retained all labeled passages in this small
+approved corpus. A 15-candidate profile did too, but saved less than one percent
+of estimated input text tokens; 20 keeps search headroom within the existing
+bound. Relative to the old profile, estimated text tokens rose about 11 percent
+across the eight positive cases. This estimate excludes provider framing and
+schema overhead; it is not billed usage. Coverage labels and two synthetic
+datasets do not establish optimal parameters or production accuracy. CLI flags
+remain available for comparisons. General `search` and `context` defaults retain
+their existing behavior.
+
 `--query` selects retrieval candidates; generation remains focused on the exported
 incident and selected documents.
 SDK retries are disabled for this command. No documents are approved automatically.
@@ -734,7 +753,7 @@ uv run --env-file .env --locked --extra ingestion --extra retrieval \
 
 The runner validates the dataset and every export before starting generation.
 It uses `gpt-4.1-mini-2025-04-14` and a 2,000-character chunk limit. Search defaults
-to 10 candidates, with a context budget of five chunks and 12,000 bytes.
+to 20 candidates, with a context budget of 20 chunks and 24,000 bytes.
 `--limit`, `--context-max-chunks`, and `--context-max-bytes` configure those budgets
 within the recommendation CLI's existing bounds. The selected settings are saved
 in `run.json` and passed to every case. Each returned artifact must match the
@@ -835,8 +854,8 @@ for repeat in 1 2; do
 done
 ```
 
-The `20 / 20 / 24000` settings preserve the previous diagnostic run's budgets;
-they do not change or establish release defaults. Keep the model, corpus,
+The explicit `20 / 20 / 24000` settings now match the evaluated recommendation
+defaults. They are written out for reproducibility. Keep the model, corpus,
 character policy, and budgets fixed across both runs. Retain failed outputs;
 do not silently rerun cases until preferred answers appear. Record any retrieval
 ordering differences when comparing explanations.
@@ -966,8 +985,8 @@ limit. The complete recommendation input also has its own size limit.
 Check both passage labels in each evaluation, including
 `partial-collection / Suggested next checks`. After choosing settings that
 retain the useful passages, run all cases with the same settings and review
-the generated recommendations. For example, to test the largest diagnostic
-budget above:
+the generated recommendations. The largest diagnostic profile above now matches
+the recommendation defaults:
 
 ```bash
 uv run --env-file .env --locked --extra ingestion --extra retrieval \
@@ -976,8 +995,9 @@ uv run --env-file .env --locked --extra ingestion --extra retrieval \
   --output data/knowledge-recommendation-larger-budget-01
 ```
 
-The diagnostic budgets are experimental settings. Review relevance, citation
-support, input usage, and response quality before choosing release defaults.
+The smaller diagnostic profiles remain comparison settings. The selected defaults
+and their scope are recorded in the budget evaluation record. Review relevance,
+citation support, actual input usage, and response quality when changing them.
 
 #### Diagnose a missing passage
 

@@ -18,10 +18,10 @@ SKIPPED = "no-eligible-scope"
 ARTIFACT = ROOT / "tests/fixtures/knowledge/recommendations.json"
 EXPECTED_SETTINGS: dict[str, str | int] = {
     "model": "gpt-4.1-mini-2025-04-14",
-    "limit": 10,
+    "limit": 20,
     "max_characters": 2000,
-    "context_max_chunks": 5,
-    "context_max_bytes": 12000,
+    "context_max_chunks": 20,
+    "context_max_bytes": 24000,
 }
 
 
@@ -174,8 +174,8 @@ def test_saves_inputs_and_records_completed_and_skipped(
     settings = dict(EXPECTED_SETTINGS)
     extra: tuple[str, ...] = ()
     if custom_budgets:
-        settings.update(limit=20, context_max_chunks=20, context_max_bytes=24000)
-        extra = ("--limit", "20", "--context-max-chunks", "20", "--context-max-bytes", "24000")
+        settings.update(limit=10, context_max_chunks=5, context_max_bytes=12000)
+        extra = ("--limit", "10", "--context-max-chunks", "5", "--context-max-bytes", "12000")
     calls = install_child(monkeypatch, settings=settings)
     invoke(monkeypatch, dataset, output, *extra)
 

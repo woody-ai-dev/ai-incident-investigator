@@ -1,0 +1,368 @@
+{
+  "schema_version": 1,
+  "evaluation_date": "2026-12-07",
+  "mode": "approved",
+  "scope": "Small synthetic order-service/local recommendation corpus; not a held-out benchmark.",
+  "evaluated_implementation_commit": "db2b00abedb0bb272654ea814f0a892272fcc80f",
+  "prompt_sha256": "ec2c9ecd24548954d049027c1fdb05e0f62b8eac887b078bbca7f01034af4315",
+  "dataset_sha256": {
+    "knowledge-recommendations.json": "4ae8599d73bd4b3852b2ef399db2d239bd219855204be28a02129b72a5b1992e",
+    "knowledge-recommendations-validation.json": "8a46f97b88b2d6b16c42497384a6e00b3a4a63ca471ca2804b8578d8b806c09d"
+  },
+  "collection": "knowledge_approved_ca3515965065a929bb224511346571fb",
+  "prepared_snapshot_sha256": "32c968551f5bf3b33bb92ff2108417007d4dc1c1b7cf72788794a2f62ec4fbce",
+  "comparison_sha256": "0faaa20768a03e5dd77dbe5bf633df35e32f377d91ae8729b10770a87f9124b1",
+  "method": "One ranking per unique query/scope at limit 20; truncate before applicability, then assemble variants offline. No generation.",
+  "profiles": [
+    {
+      "name": "reference",
+      "limit": 10,
+      "max_chunks": 5,
+      "max_bytes": 12000,
+      "all_positive_passages_selected": false,
+      "macro_coverage": 0.8333333333333334,
+      "all_expected_skips_empty": true,
+      "total_positive_context_bytes": 56359,
+      "total_positive_text_tokens_estimate": 26420,
+      "missing_passages": [
+        {
+          "case": "scrape-and-late-health",
+          "document_id": "partial-collection",
+          "section": "Suggested next checks"
+        },
+        {
+          "case": "simulated-timeout-source-unreachable",
+          "document_id": "partial-collection",
+          "section": "Suggested next checks"
+        },
+        {
+          "case": "heap-summary-without-baseline",
+          "document_id": "heap-investigation",
+          "section": "Evidence boundaries"
+        }
+      ]
+    },
+    {
+      "name": "more-candidates",
+      "limit": 20,
+      "max_chunks": 5,
+      "max_bytes": 12000,
+      "all_positive_passages_selected": false,
+      "macro_coverage": 0.8333333333333334,
+      "all_expected_skips_empty": true,
+      "total_positive_context_bytes": 56359,
+      "total_positive_text_tokens_estimate": 26420,
+      "missing_passages": [
+        {
+          "case": "scrape-and-late-health",
+          "document_id": "partial-collection",
+          "section": "Suggested next checks"
+        },
+        {
+          "case": "simulated-timeout-source-unreachable",
+          "document_id": "partial-collection",
+          "section": "Suggested next checks"
+        },
+        {
+          "case": "heap-summary-without-baseline",
+          "document_id": "heap-investigation",
+          "section": "Evidence boundaries"
+        }
+      ]
+    },
+    {
+      "name": "more-chunks",
+      "limit": 20,
+      "max_chunks": 20,
+      "max_bytes": 12000,
+      "all_positive_passages_selected": false,
+      "macro_coverage": 0.875,
+      "all_expected_skips_empty": true,
+      "total_positive_context_bytes": 79195,
+      "total_positive_text_tokens_estimate": 28198,
+      "missing_passages": [
+        {
+          "case": "scrape-and-late-health",
+          "document_id": "partial-collection",
+          "section": "Suggested next checks"
+        },
+        {
+          "case": "simulated-timeout-source-unreachable",
+          "document_id": "partial-collection",
+          "section": "Suggested next checks"
+        }
+      ]
+    },
+    {
+      "name": "diagnostic-max",
+      "limit": 20,
+      "max_chunks": 20,
+      "max_bytes": 24000,
+      "all_positive_passages_selected": true,
+      "macro_coverage": 1.0,
+      "all_expected_skips_empty": true,
+      "total_positive_context_bytes": 96575,
+      "total_positive_text_tokens_estimate": 29359,
+      "missing_passages": []
+    },
+    {
+      "name": "balanced",
+      "limit": 20,
+      "max_chunks": 10,
+      "max_bytes": 16000,
+      "all_positive_passages_selected": false,
+      "macro_coverage": 0.9375,
+      "all_expected_skips_empty": true,
+      "total_positive_context_bytes": 85331,
+      "total_positive_text_tokens_estimate": 28636,
+      "missing_passages": [
+        {
+          "case": "scrape-and-late-health",
+          "document_id": "partial-collection",
+          "section": "Suggested next checks"
+        }
+      ]
+    },
+    {
+      "name": "roomier",
+      "limit": 20,
+      "max_chunks": 12,
+      "max_bytes": 20000,
+      "all_positive_passages_selected": false,
+      "macro_coverage": 0.9375,
+      "all_expected_skips_empty": true,
+      "total_positive_context_bytes": 90715,
+      "total_positive_text_tokens_estimate": 28970,
+      "missing_passages": [
+        {
+          "case": "scrape-and-late-health",
+          "document_id": "partial-collection",
+          "section": "Suggested next checks"
+        }
+      ]
+    },
+    {
+      "name": "fewer-candidates",
+      "limit": 15,
+      "max_chunks": 12,
+      "max_bytes": 20000,
+      "all_positive_passages_selected": false,
+      "macro_coverage": 0.9375,
+      "all_expected_skips_empty": true,
+      "total_positive_context_bytes": 90715,
+      "total_positive_text_tokens_estimate": 28970,
+      "missing_passages": [
+        {
+          "case": "scrape-and-late-health",
+          "document_id": "partial-collection",
+          "section": "Suggested next checks"
+        }
+      ]
+    },
+    {
+      "name": "fewer-candidates-wide",
+      "limit": 15,
+      "max_chunks": 20,
+      "max_bytes": 24000,
+      "all_positive_passages_selected": true,
+      "macro_coverage": 1.0,
+      "all_expected_skips_empty": true,
+      "total_positive_context_bytes": 95225,
+      "total_positive_text_tokens_estimate": 29277,
+      "missing_passages": []
+    }
+  ],
+  "selected": {
+    "candidate_limit": 20,
+    "context_max_chunks": 20,
+    "context_max_bytes": 24000,
+    "chunk_max_characters": 2000,
+    "generation_model": "gpt-4.1-mini-2025-04-14"
+  },
+  "selection_reason": "Retains every labeled passage across eight positive cases. The 15-candidate full-context alternative saves only 82 estimated text tokens in aggregate; retain 20-candidate headroom. Smaller context caps lose required operational or interpretation passages.",
+  "estimate_scope": "cl100k_base prompt/input text tokens, excluding provider schema/framing overhead; not billed usage or a predicted invoice.",
+  "runtime_validation": {
+    "status": "completed",
+    "tested_base_commit": "db2b00abedb0bb272654ea814f0a892272fcc80f",
+    "tested_patch_sha256": "f08c6a6216b552b565c88bedf01786753dc441d24de4649db5ed08b5ce49d78b",
+    "repetitions": 2,
+    "cases_per_run": 10,
+    "technical_expectations_met": 20,
+    "generation_calls": 16,
+    "expected_skips": 4,
+    "positive_passage_coverage": 1.0,
+    "semantic_review_type": "Codex-assisted assessment; not independent human approval",
+    "assisted_semantic_passed": 16,
+    "assisted_semantic_failed": 0,
+    "generation_input_tokens_observed": 64700,
+    "generation_output_tokens_observed": 5176,
+    "defaults_exercised": "The runner was invoked without candidate or context budget flags; both run.json files record 20/20/24000.",
+    "artifacts": [
+      {
+        "case": "simulated-payment-timeout",
+        "repeat": 1,
+        "status": "completed",
+        "artifact_sha256": "6a240d354439391c6a5bb67591317d3f68e082f99d7ad82d518e34aad23e07d0",
+        "semantic_review": "reviewed_pass"
+      },
+      {
+        "case": "same-scope-tls-expiry",
+        "repeat": 1,
+        "status": "skipped",
+        "artifact_sha256": "2736d1ba928a8a6e895343ba30526dba4b1086f9562ccdd61c536fa0b8a535f5",
+        "semantic_review": "not_applicable_expected_skip"
+      },
+      {
+        "case": "scrape-and-late-health",
+        "repeat": 1,
+        "status": "completed",
+        "artifact_sha256": "48cf38c7308447256ddca3bea95601dba0421d080a12a38d01f447c48d498e26",
+        "semantic_review": "reviewed_pass"
+      },
+      {
+        "case": "simulated-timeout-recorded-config",
+        "repeat": 1,
+        "status": "completed",
+        "artifact_sha256": "4c6a468e046b62cf1e13a9f7fc483525336e80c49954160a7896c8939b6279dd",
+        "semantic_review": "reviewed_pass"
+      },
+      {
+        "case": "simulated-timeout-retained-records",
+        "repeat": 1,
+        "status": "completed",
+        "artifact_sha256": "c60dec5287290874e6be8e0005995824576db3c649af02f1c6e9e4e0dbbaabc5",
+        "semantic_review": "reviewed_pass"
+      },
+      {
+        "case": "simulated-timeout-source-unreachable",
+        "repeat": 1,
+        "status": "completed",
+        "artifact_sha256": "5311abb246f8056328f37876db1ae66f72aa020b5709d41ab8e5a067699aabda",
+        "semantic_review": "reviewed_pass"
+      },
+      {
+        "case": "no-eligible-scope",
+        "repeat": 1,
+        "status": "skipped",
+        "artifact_sha256": "f1e565d8e1b7e762dbd01281169f0353118317d332e4d15ccd25566899d0f9d0",
+        "semantic_review": "not_applicable_expected_skip"
+      },
+      {
+        "case": "heap-summary-without-baseline",
+        "repeat": 1,
+        "status": "completed",
+        "artifact_sha256": "dde94f3e07278e689c04e1cd723307784ae6f9eeda64a4d7f648061d08362b92",
+        "semantic_review": "reviewed_pass"
+      },
+      {
+        "case": "http-504-counter-only",
+        "repeat": 1,
+        "status": "completed",
+        "artifact_sha256": "1d48046f05e783d807383a01222b09cb29e31f684f98b78358465b019cda5fca",
+        "semantic_review": "reviewed_pass"
+      },
+      {
+        "case": "empty-metrics-and-late-health",
+        "repeat": 1,
+        "status": "completed",
+        "artifact_sha256": "0cd80fca5bf47d395246afea2aa34c4bb920cfae6143c614b39c9aeb83cbb762",
+        "semantic_review": "reviewed_pass"
+      },
+      {
+        "case": "simulated-payment-timeout",
+        "repeat": 2,
+        "status": "completed",
+        "artifact_sha256": "c55d4f7b5d162b59af83ee8251623428603ca18e337e623b16bc48876d874fdf",
+        "semantic_review": "reviewed_pass"
+      },
+      {
+        "case": "same-scope-tls-expiry",
+        "repeat": 2,
+        "status": "skipped",
+        "artifact_sha256": "2736d1ba928a8a6e895343ba30526dba4b1086f9562ccdd61c536fa0b8a535f5",
+        "semantic_review": "not_applicable_expected_skip"
+      },
+      {
+        "case": "scrape-and-late-health",
+        "repeat": 2,
+        "status": "completed",
+        "artifact_sha256": "bde68560f0076f007baca5e48ff9d6b234438601f5af3bd9ef54ca0f0aaf5036",
+        "semantic_review": "reviewed_pass"
+      },
+      {
+        "case": "simulated-timeout-recorded-config",
+        "repeat": 2,
+        "status": "completed",
+        "artifact_sha256": "7529ea5aca574f87a99774808bd53cfa2886495968b7ca138f03c6ee8f6af38d",
+        "semantic_review": "reviewed_pass"
+      },
+      {
+        "case": "simulated-timeout-retained-records",
+        "repeat": 2,
+        "status": "completed",
+        "artifact_sha256": "5081c3383eac45df0868ff92fd485e125ced4cf35a57a6d2625a55952ac81d20",
+        "semantic_review": "reviewed_pass"
+      },
+      {
+        "case": "simulated-timeout-source-unreachable",
+        "repeat": 2,
+        "status": "completed",
+        "artifact_sha256": "1ca99f64911dd4f52c180a8352990459da76469ad65c4f319e3ff45558e240f4",
+        "semantic_review": "reviewed_pass"
+      },
+      {
+        "case": "no-eligible-scope",
+        "repeat": 2,
+        "status": "skipped",
+        "artifact_sha256": "f1e565d8e1b7e762dbd01281169f0353118317d332e4d15ccd25566899d0f9d0",
+        "semantic_review": "not_applicable_expected_skip"
+      },
+      {
+        "case": "heap-summary-without-baseline",
+        "repeat": 2,
+        "status": "completed",
+        "artifact_sha256": "ea13732b5fe76baf84545e2b82e86462d472a2ce19150cb42ce48381b88e8aa5",
+        "semantic_review": "reviewed_pass"
+      },
+      {
+        "case": "http-504-counter-only",
+        "repeat": 2,
+        "status": "completed",
+        "artifact_sha256": "a0bcfd2d92b94b1a0f607d8fd0e228b28cf9049d9076e254fb2ab324e52a143e",
+        "semantic_review": "reviewed_pass"
+      },
+      {
+        "case": "empty-metrics-and-late-health",
+        "repeat": 2,
+        "status": "completed",
+        "artifact_sha256": "2894b17bc3d707f13214b862a16f00025bae5a0110072c090fa55c82cc9c04a0",
+        "semantic_review": "reviewed_pass"
+      }
+    ]
+  },
+  "limitations": [
+    "Finite synthetic corpus and labels do not establish global optimality or production accuracy.",
+    "No reranking, overlap, chunk policy, source approval or prompt changes.",
+    "Generic search/context defaults are unchanged.",
+    "Provider usage is observed for the selected profile only; no measured old-profile cost comparison is claimed.",
+    "Whole-answer semantic assessments consider scoped limitations and conditional historical actions together; noted ambiguous wording is not claimed to be polished."
+  ],
+  "editorial_notes": [
+    {
+      "case": "simulated-timeout-recorded-config",
+      "note": "Internal instruction numbers appear in reasons."
+    },
+    {
+      "case": "simulated-timeout-retained-records",
+      "note": "Verification is not possible should explicitly say from the current export. The actual historical inspection action remains conditional on retained data and is not prohibited."
+    },
+    {
+      "case": "heap-summary-without-baseline",
+      "note": "Second repetition repeats a long chunk ID in reason text, although the knowledge_ids field already supplies it."
+    },
+    {
+      "case": "simulated-timeout-source-unreachable",
+      "note": "First repetition says the supplied timeout log is inspected; this is read as referring to visible input, but proposed inspection wording would avoid implying the engineer already performed the checklist."
+    }
+  ]
+}

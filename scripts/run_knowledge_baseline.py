@@ -13,24 +13,27 @@ from ai_incident_investigator.knowledge.passage_labels import (
     case_export_path,
 )
 from ai_incident_investigator.knowledge.recommendations import (
+    DEFAULT_RECOMMENDATION_CONTEXT_POLICY,
+    DEFAULT_RECOMMENDATION_LIMIT,
     MAX_EXPORT_BYTES,
     NO_ELIGIBLE_KNOWLEDGE_ISSUE,
     InvestigationExport,
     RecommendationArtifact,
 )
+from ai_incident_investigator.knowledge.retrieval_chunks import DEFAULT_POLICY
 from ai_incident_investigator.knowledge.retrieval_context import ContextPolicy
 from ai_incident_investigator.knowledge.vector_index import SearchRequest
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DATASET = PROJECT_ROOT / "evals/knowledge-recommendations.json"
 MODEL = "gpt-4.1-mini-2025-04-14"
-SEARCH_LIMIT = 10
+SEARCH_LIMIT = DEFAULT_RECOMMENDATION_LIMIT
 SETTINGS: dict[str, str | int] = {
     "model": MODEL,
     "limit": SEARCH_LIMIT,
-    "max_characters": 2000,
-    "context_max_chunks": 5,
-    "context_max_bytes": 12000,
+    "max_characters": DEFAULT_POLICY.max_characters,
+    "context_max_chunks": DEFAULT_RECOMMENDATION_CONTEXT_POLICY.max_chunks,
+    "context_max_bytes": DEFAULT_RECOMMENDATION_CONTEXT_POLICY.max_bytes,
 }
 
 
