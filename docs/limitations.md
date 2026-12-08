@@ -48,3 +48,33 @@ original evidence is available for checking each claim. See the
 - The local demo has no authentication, authorization, or automatic data-retention policy.
 - Background workers and automatic incident detection are not implemented.
 - No automatic patch generation, pull requests, deployment, or on-call notifications.
+
+## CLI RAG limits
+
+- RAG operates through separate CLIs over exported investigation JSON. The HTTP
+  pipeline and UI do not consume its recommendations. Document upload, review UI,
+  indexing jobs and automatic corpus updates are not implemented.
+- The reviewed operational corpus is three synthetic `order-service / local`
+  runbooks. HTML/PDF reference examples remain draft and reference-only. Source
+  review is recorded as Codex-assisted review, not independent human sign-off.
+- Local extraction supports Markdown, HTML and text-native PDF; OCR is disabled.
+  Conversion is optional and does not clean prompt injection or establish trust.
+- Recommendation defaults are 20 search candidates, 20 whole chunks and 24,000
+  UTF-8 context bytes. Chunk size is 2,000 characters. The complete RAG input,
+  including its prompt, is separately limited to 32,000 bytes; output is capped
+  at 2,000 tokens. General search/context commands keep their separate defaults.
+- Indexes identify corpus, metadata, embedding and chunking snapshots. Corpus
+  changes need reindexing; an old index or preview index is not a fallback.
+- Dense search has no reranker, hybrid search or calibrated relevance threshold.
+  Applicability is an authored rule over observations and collection outcomes,
+  not a general semantic relevance classifier.
+- Status-conditioned checks that prohibit telemetry citations receive server-built
+  reasons. Other reasons and overall limitations remain model-generated and can
+  be imprecise. Known presentation weaknesses include internal instruction numbers
+  and ambiguous wording about the limits of data supplied in an export.
+- Structural checks, valid citations and passage coverage do not prove semantic
+  support or root cause. The small fixed synthetic evaluations require separate
+  review and do not establish production accuracy.
+- Index/search operations can incur embedding charges; recommendation generation
+  is another explicit model call. CLI usage is separate from saved investigation
+  Usage totals. Provider retention and pricing limits continue to apply.

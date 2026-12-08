@@ -15,6 +15,10 @@ reproducible payment-timeout scenario. Reports combine historical log records an
 observations with current application identity and health snapshots. Automated
 remediation is not implemented.
 
+The separate CLI RAG workflow uses reviewed local-demo
+runbooks. It reads investigation exports; document upload and RAG recommendations
+in the web UI are planned for a later version.
+
 ## Tech stack
 
 | Layer | Technologies |
@@ -89,6 +93,8 @@ as JSON.
 
 - [Demo walkthrough and recording](docs/demo.md)
 - [Validation record and real-model evaluation limits](docs/validation/2026-10-16.md)
+- [v0.3.0 preparation verification](docs/validation/2026-12-08-v0.3.0.md)
+- [Release notes for v0.3.0](docs/releases/v0.3.0.md)
 - [v0.2.0 verification](docs/validation/2026-10-22-v0.2.0.md)
 - [Release notes for v0.2.0](docs/releases/v0.2.0.md)
 - [Release notes for v0.1.0](docs/releases/v0.1.0.md)
@@ -167,11 +173,14 @@ flowchart LR
     chunks --> resolve
     resolve --> results["Ranked chunks"]
     results --> metrics["Recall@k / MRR@k"]
-    results --> assemble["Whole-chunk context assembly"]
+    results --> applicability["Catalog applicability / incident observations"]
+    applicability --> assemble["Whole-chunk context assembly"]
     assemble --> context["Scoped JSON context / UTF-8 byte budget"]
-    context --> recommend["OpenAI RAG recommendation CLI"]
+    context --> recommend["OpenAI instruction-selection plan"]
     export["Investigation JSON export / original observations"] --> recommend
-    recommend --> artifact["Cited checks / context / usage artifact"]
+    export --> applicability
+    recommend --> render["Bind citations / render collection-only reasons"]
+    render --> artifact["Cited checks / context / usage artifact"]
     artifact --> review["Offline recorded semantic review"]
     labels["Manual document labels"] --> metrics
 ```
@@ -204,6 +213,10 @@ fixed settings and saves their inputs, artifacts, and technical outcomes.
 
 The recommendation CLI checks catalog applicability against incident
 observations before selecting retrieved passages for generation.
+For status-conditioned checks that prohibit telemetry citations, the server builds
+the final reason from recorded source/status pairs without assigning collection
+failures to the incident window. Other reasons and overall limitations remain
+model-generated and require semantic review.
 
 `scripts/review_knowledge.py` creates and checks a separate manual review of one
 saved recommendation artifact. It binds decisions to the exact source bytes and
@@ -476,12 +489,16 @@ The v0.2 feature set includes persistent investigation snapshots, filtered histo
 source outcomes and timing, token/cost accounting, and clearer reports. See the
 [v0.2.0 release notes](docs/releases/v0.2.0.md) for scope and upgrade instructions.
 
-The v0.3 development track prepares operational knowledge for retrieval-augmented
-investigation. Document extraction, chunk preparation, Qdrant search, and an opt-in
-retrieval evaluator are available as separate CLIs. A recommendation CLI combines
-retrieved context with exported incident observations, and a separate offline review
-records semantic assessments of those saved recommendations. Broader relevance
-labels and reviewed outputs should guide the later integration into API reports.
+The v0.3.0 scope adds document extraction, chunk preparation, Qdrant search,
+bounded context and cited recommendations through separate CLIs. Three local-demo
+runbooks have explicit source reviews. The recommendation CLI and baseline runner
+share evaluated `20 / 20 / 24000` candidate/chunk/byte defaults. See the
+[release notes](docs/releases/v0.3.0.md) and [evaluation record](docs/validation/2026-12-07-rag-budgets.json).
+
+The next UI stage is document upload, extraction preview, versioning, explicit
+review and indexing status. RAG integration into HTTP investigation reports and
+the existing UI is also future work; the current release does not provide either.
+Broader relevance labels and reviewed outputs should guide that integration.
 
 Next work should broaden evaluation on unseen incidents and improve remaining metric
 interpretation errors. Recorded technical passes are not a production-accuracy claim.
