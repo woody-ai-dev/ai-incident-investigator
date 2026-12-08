@@ -73,6 +73,34 @@ enforce the editorial workflow. Catalog schema and document versions have separa
 meanings. SHA-256 identifies original file bytes, not trustworthiness; line-ending
 changes therefore change the hash.
 
+### Add a local draft
+
+From a checkout on macOS or Linux, register a local source and save its extracted
+preview for review:
+
+```bash
+uv run --locked --extra ingestion python scripts/add_knowledge_draft.py /path/to/notes.md \
+  --id deployment-notes --title "Local deployment notes" --type deployment \
+  --service order-service --environment local --owner project-maintainer \
+  > /tmp/deployment-notes-preview.json
+```
+
+Supported extensions are `.md`, `.html`, and `.pdf` (text-native). Markdown
+works without `--extra ingestion`. The command checks extraction, copies the
+original bytes to `knowledge/<id>.<extension>`, and adds a version 1 entry to
+`knowledge/catalog.json` with `status: draft`, `reviewed_by: null`, and
+`applicability: []`. Existing IDs and destination files are rejected.
+
+The JSON preview contains the original SHA-256, extracted blocks, and their
+source locations. Inspect it alongside the source and the catalog diff. To
+repeat extraction after editing the draft, use `ingest_knowledge.py
+--include-drafts`. Approval remains an explicit catalog review, and indexing is
+a separate command.
+
+Run catalog edits separately from draft intake. If the process is forcibly
+stopped between writing the source and registering it, check the catalog before
+removing any unlisted source or `.draft-*` staging directory and retrying.
+
 ### Reviewed local-demo corpus
 
 The [source-review record](../knowledge/corpus-review.json) approves three
