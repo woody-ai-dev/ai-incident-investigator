@@ -92,10 +92,10 @@ original bytes to `knowledge/<id>.<extension>`, and adds a version 1 entry to
 `applicability: []`. Existing IDs and destination files are rejected.
 
 The JSON preview contains the original SHA-256, extracted blocks, and their
-source locations. Inspect it alongside the source and the catalog diff. To
-repeat extraction after editing the draft, use `ingest_knowledge.py
---include-drafts`. Approval remains an explicit catalog review, and indexing is
-a separate command.
+source locations. Inspect it alongside the source and the catalog diff. After
+editing the draft, [preview its retrieval chunks](#retrieval-chunk-preparation)
+to review how the current source is split. Approval remains an explicit catalog
+review, and indexing is a separate command.
 
 Run catalog edits separately from draft intake. If the process is forcibly
 stopped between writing the source and registering it, check the catalog before
@@ -267,9 +267,21 @@ Qdrant, so those tests are skipped unless a dedicated test instance is provided.
 ## Retrieval chunk preparation
 
 Run `uv run --locked --extra ingestion python scripts/prepare_knowledge.py` to prepare
-approved documents, or add `--include-drafts` for explicit preview. The default
-output contains the three reviewed runbooks; preview also includes the draft
-HTML/PDF examples.
+approved documents. Add `--include-drafts` to preview the whole corpus, including
+the draft HTML/PDF examples. The default output contains the three reviewed runbooks.
+
+To review one draft after editing its source, select it by catalog ID:
+
+```bash
+uv run --locked --extra ingestion python scripts/prepare_knowledge.py --draft deployment-notes
+```
+
+The command validates the catalog and prepares chunks from the current source of
+that draft. It reads only the selected source file and returns the usual JSON
+with `mode: preview`, including the source hash and location for each chunk.
+An unknown ID, an approved document, or a preparation error stops the command.
+Choose either `--draft` or `--include-drafts`. Both preview modes leave the
+catalog and index untouched.
 
 The initial policy limits each chunk to 2,000 Python characters. `--max-characters`
 accepts values from 64 through 6,000. This is a character budget, not a model token
