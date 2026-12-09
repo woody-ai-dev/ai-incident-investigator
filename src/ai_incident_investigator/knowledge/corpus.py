@@ -117,6 +117,10 @@ def _extract_document(
     return document
 
 
+def _read_document_source(root: Path, metadata: KnowledgeMetadata) -> bytes:
+    return _read_bytes(_local_file(root, metadata.file), limit=MAX_SOURCE_BYTES)
+
+
 def add_knowledge_draft(
     root: Path,
     source_path: Path,
@@ -210,6 +214,20 @@ def _publish_draft(
             raise
 
 
+def load_knowledge_draft(root: Path, document_id: str) -> KnowledgeDocument:
+    """Extract one catalogued draft without opening other documents."""
+    root = root.resolve()
+    for metadata in _load_metadata(root):
+        if metadata.id != document_id:
+            continue
+        if metadata.status != "draft":
+            raise CorpusError(f"Knowledge document is not a draft: {document_id}")
+        source = _read_document_source(root, metadata)
+        return _extract_document(LocalDocumentExtractor(), metadata, source)
+
+    raise CorpusError(f"Unknown knowledge document: {document_id}")
+
+
 def load_knowledge_corpus(
     root: Path,
     *,
@@ -231,10 +249,7 @@ def load_knowledge_corpus(
         if item.status != "approved" and not include_drafts:
             continue
 
-        source = _read_bytes(
-            _local_file(root, item.file),
-            limit=MAX_SOURCE_BYTES,
-        )
+        source = _read_document_source(root, item)
         total_source_bytes += len(source)
 
         if total_source_bytes > MAX_CORPUS_BYTES:
