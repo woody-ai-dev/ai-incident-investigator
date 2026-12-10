@@ -388,6 +388,34 @@ Use one index builder per snapshot. Completed snapshots are reused without more
 embedding calls; failed partial builds can be retried. Old collections are retained
 for explicit cleanup, and no active collection is automatically deleted.
 
+### Check index status
+
+After a review or corpus change, check the snapshot before running an indexing
+operation:
+
+```bash
+uv run --locked --extra ingestion --extra retrieval \
+  python scripts/search_knowledge.py status
+```
+
+Use the same `--root`, `--max-characters` and `--include-drafts` as the index
+you want to check. The command prepares local chunks and lists the document IDs,
+versions, review statuses and source hashes expected in the selected snapshot.
+It reads Qdrant for nonempty input and requires no OpenAI key or embedding calls.
+
+| Status | Meaning |
+| --- | --- |
+| `empty` | The selected corpus has no chunks. Qdrant is not contacted. |
+| `missing` | The exact collection for the current corpus and mode is absent. |
+| `incompatible` | The expected collection exists with a different vector configuration. |
+| `incomplete` | The exact point count differs from the expected chunk count. |
+| `ready` | The collection passes the same configuration and count checks as search. |
+
+Approval records a source review. The `ready` result checks the current snapshot
+as a whole. It does not verify individual point payloads or the quality of search
+results. Use the separate `index` command to build a missing or incomplete
+snapshot. A Qdrant connection or authentication error exits with an error.
+
 The character chunk policy remains an authoring baseline. Retrieval size, overlap,
 ranking thresholds and model quality are not optimized by these storage tests.
 Nearest neighbors are suggestions, not proof of relevance or telemetry evidence.
