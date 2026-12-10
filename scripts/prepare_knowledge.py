@@ -44,20 +44,19 @@ def main() -> None:
         detail = f" ({exc.__cause__})" if isinstance(exc.__cause__, ExtractionError) else ""
         parser.exit(status=1, message=f"Knowledge preparation failed: {exc}{detail}\n")
 
-    print(
-        json.dumps(
-            {
-                "schema_version": 1,
-                "mode": "preview" if preview else "approved",
-                "policy": policy.model_dump(mode="json"),
-                "document_count": len(documents),
-                "chunk_count": len(chunks),
-                "chunks": [chunk.model_dump(mode="json") for chunk in chunks],
-            },
-            ensure_ascii=False,
-            indent=2,
-        )
-    )
+    payload = {
+        "schema_version": 1,
+        "mode": "preview" if preview else "approved",
+        "policy": policy.model_dump(mode="json"),
+        "document_count": len(documents),
+        "chunk_count": len(chunks),
+        "chunks": [chunk.model_dump(mode="json") for chunk in chunks],
+    }
+    if args.draft is not None and policy == DEFAULT_POLICY:
+        (draft,) = documents
+        payload["review_fingerprint"] = draft.metadata.review_fingerprint(draft.source_sha256)
+
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

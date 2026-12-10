@@ -59,19 +59,18 @@ a new document version and index snapshot.
 
 New documents start as `draft`. Before approval, review their content against
 implemented behavior, source semantics, and operational limits. Replace the owner
-role with an accountable maintainer, set `status` to `approved`, and record
-`reviewed_by` only after review.
+role with an accountable maintainer. For the general catalog, use the [approval
+command](#approve-a-reviewed-draft) after review.
 
 When changing approved content:
 
-1. Return the document to `draft` and clear `reviewed_by`.
+1. Return the document to `draft`, clear `reviewed_by` and remove `source_review` if present.
 2. Increment its document version.
 3. Review the updated content and approve it explicitly.
 
-Review metadata records a declaration; it does not establish correctness or
-enforce the editorial workflow. Catalog schema and document versions have separate
-meanings. SHA-256 identifies original file bytes, not trustworthiness; line-ending
-changes therefore change the hash.
+Review metadata records a declaration. Engineering review determines whether
+the document is correct for its scope. Catalog schema and document versions have
+separate meanings. SHA-256 identifies original file bytes, including line endings.
 
 ### Add a local draft
 
@@ -100,6 +99,37 @@ review, and indexing is a separate command.
 Run catalog edits separately from draft intake. If the process is forcibly
 stopped between writing the source and registering it, check the catalog before
 removing any unlisted source or `.draft-*` staging directory and retrying.
+
+### Approve a reviewed draft
+
+On macOS or Linux, prepare one draft from `knowledge/catalog.json` with the
+default chunking policy and inspect its preview:
+
+```bash
+uv run --locked --extra ingestion python scripts/prepare_knowledge.py \
+  --draft deployment-notes > /tmp/deployment-notes-review.json
+```
+
+After reviewing the source, metadata and chunks, copy `review_fingerprint` from
+that preview into the approval command:
+
+```bash
+uv run --locked python scripts/approve_knowledge_draft.py deployment-notes \
+  --review-fingerprint '<fingerprint from the reviewed preview>' \
+  --reviewed-by 'Reviewer name'
+```
+
+The command compares the fingerprint against the current source bytes and
+catalog metadata, including the version and applicability. It records
+`status: approved`, the reviewer, and `source_review` in one catalog update.
+Approved corpus loading checks the recorded source hash and metadata fingerprint.
+Existing imported runbooks continue to use the source-review record below.
+
+If content or metadata changes before approval, prepare a new preview and
+review the changes. A preview with a custom chunk limit is useful for comparison
+and does not issue a fingerprint. The recorded reviewer is a local declaration.
+Approval preserves the chosen applicability, including an empty reference-only
+list. Run indexing separately when the reviewed version is ready for search.
 
 ### Reviewed local-demo corpus
 

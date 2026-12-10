@@ -1,5 +1,7 @@
 import json
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
 from shutil import copymode
@@ -13,6 +15,7 @@ from ai_incident_investigator.knowledge.documents import (
     KnowledgeCatalog,
     KnowledgeDocument,
     KnowledgeMetadata,
+    SourceReview,
 )
 from ai_incident_investigator.knowledge.extraction import (
     DocumentExtractor,
@@ -93,7 +96,7 @@ def _load_metadata(root: Path) -> tuple[KnowledgeMetadata, ...]:
             ),
         )
     except ValidationError as exc:
-        raise CorpusError("Invalid knowledge catalog") from exc
+        raise CorpusError(f"Invalid knowledge catalog: {exc.errors()[0]['msg']}") from exc
 
     return tuple(sorted(catalog.documents, key=lambda document: document.id))
 
@@ -103,6 +106,10 @@ def _extract_document(
     metadata: KnowledgeMetadata,
     source: bytes,
 ) -> KnowledgeDocument:
+    source_sha256 = sha256(source).hexdigest()
+    if metadata.source_review is not None and source_sha256 != metadata.source_review.source_sha256:
+        raise CorpusError(f"Approved source has changed and requires a new review: {metadata.id}")
+
     try:
         document = extractor.extract(metadata, source)
     except (ExtractionError, ValidationError) as exc:
@@ -111,7 +118,7 @@ def _extract_document(
     if document.metadata != metadata:
         raise CorpusError(f"Extractor changed document metadata: {metadata.id}")
 
-    if document.source_sha256 != sha256(source).hexdigest():
+    if document.source_sha256 != source_sha256:
         raise CorpusError(f"Extractor returned an invalid source hash: {metadata.id}")
 
     return document
@@ -119,6 +126,35 @@ def _extract_document(
 
 def _read_document_source(root: Path, metadata: KnowledgeMetadata) -> bytes:
     return _read_bytes(_local_file(root, metadata.file), limit=MAX_SOURCE_BYTES)
+
+
+@contextmanager
+def _locked_catalog(catalog_path: Path) -> Iterator[None]:
+    try:
+        import fcntl
+    except ImportError as exc:
+        raise CorpusError(
+            "Updating the knowledge catalog requires a POSIX filesystem lock"
+        ) from exc
+
+    # Lock the directory so replacing catalog.json does not replace the lock.
+    try:
+        directory_fd = os.open(catalog_path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            fcntl.flock(directory_fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(directory_fd)
+    except OSError as exc:
+        raise CorpusError(f"Cannot update knowledge catalog: {exc}") from exc
+
+
+def _stage_catalog(catalog_path: Path, staged_catalog: Path, data: object) -> None:
+    contents = (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    if len(contents) > MAX_CATALOG_BYTES:
+        raise CorpusError("Updated knowledge catalog exceeds its size limit")
+    staged_catalog.write_bytes(contents)
+    copymode(catalog_path, staged_catalog)
 
 
 def add_knowledge_draft(
@@ -133,11 +169,6 @@ def add_knowledge_draft(
     owner: str,
 ) -> KnowledgeDocument:
     """Register a new reference-only draft and return its extracted preview."""
-    try:
-        import fcntl
-    except ImportError as exc:
-        raise CorpusError("Adding a knowledge draft requires a POSIX filesystem lock") from exc
-
     metadata = KnowledgeMetadata.model_validate(
         {
             "id": document_id,
@@ -160,16 +191,8 @@ def add_knowledge_draft(
     source = _read_bytes(source_path, limit=MAX_SOURCE_BYTES)
     document = _extract_document(LocalDocumentExtractor(), metadata, source)
 
-    # Lock the directory so replacing catalog.json does not replace the lock.
-    try:
-        directory_fd = os.open(catalog_path.parent, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            fcntl.flock(directory_fd, fcntl.LOCK_EX)
-            _publish_draft(root, catalog_path, metadata, source)
-        finally:
-            os.close(directory_fd)
-    except OSError as exc:
-        raise CorpusError(f"Cannot save knowledge draft: {exc}") from exc
+    with _locked_catalog(catalog_path):
+        _publish_draft(root, catalog_path, metadata, source)
     return document
 
 
@@ -191,17 +214,12 @@ def _publish_draft(
     # Preserve the author-provided keys and values in existing entries.
     data = json.loads(original)
     data.setdefault("documents", []).append(metadata.model_dump(mode="json"))
-    contents = (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode()
-    if len(contents) > MAX_CATALOG_BYTES:
-        raise CorpusError("Updated knowledge catalog exceeds its size limit")
-
     destination = root / metadata.file
     with TemporaryDirectory(prefix=".draft-", dir=catalog_path.parent) as directory:
         staged_source = Path(directory) / destination.name
         staged_catalog = Path(directory) / catalog_path.name
         staged_source.write_bytes(source)
-        staged_catalog.write_bytes(contents)
-        copymode(catalog_path, staged_catalog)
+        _stage_catalog(catalog_path, staged_catalog, data)
         try:
             os.link(staged_source, destination)
         except FileExistsError as exc:
@@ -214,18 +232,68 @@ def _publish_draft(
             raise
 
 
+def _require_draft(documents: tuple[KnowledgeMetadata, ...], document_id: str) -> KnowledgeMetadata:
+    metadata = next((item for item in documents if item.id == document_id), None)
+    if metadata is None:
+        raise CorpusError(f"Unknown knowledge document: {document_id}")
+    if metadata.status != "draft":
+        raise CorpusError(f"Knowledge document is not a draft: {document_id}")
+    return metadata
+
+
 def load_knowledge_draft(root: Path, document_id: str) -> KnowledgeDocument:
     """Extract one catalogued draft without opening other documents."""
     root = root.resolve()
-    for metadata in _load_metadata(root):
-        if metadata.id != document_id:
-            continue
-        if metadata.status != "draft":
-            raise CorpusError(f"Knowledge document is not a draft: {document_id}")
-        source = _read_document_source(root, metadata)
-        return _extract_document(LocalDocumentExtractor(), metadata, source)
+    metadata = _require_draft(_load_metadata(root), document_id)
+    return _extract_document(
+        LocalDocumentExtractor(), metadata, _read_document_source(root, metadata)
+    )
 
-    raise CorpusError(f"Unknown knowledge document: {document_id}")
+
+def approve_knowledge_draft(
+    root: Path,
+    document_id: str,
+    *,
+    expected_fingerprint: str,
+    reviewed_by: str,
+) -> KnowledgeMetadata:
+    """Approve the previewed draft version in the general knowledge catalog."""
+    root = root.resolve()
+    catalog_path = _local_file(root, CATALOG_PATH)
+    with _locked_catalog(catalog_path):
+        original = _read_bytes(_local_file(root, CATALOG_PATH), limit=MAX_CATALOG_BYTES)
+        try:
+            catalog = KnowledgeCatalog.model_validate_json(original)
+            _combined_catalog(root, catalog)
+        except ValidationError as exc:
+            raise CorpusError(f"Invalid knowledge catalog: {exc.errors()[0]['msg']}") from exc
+
+        draft = _require_draft(catalog.documents, document_id)
+        source_sha256 = sha256(_read_document_source(root, draft)).hexdigest()
+        if draft.review_fingerprint(source_sha256) != expected_fingerprint:
+            raise CorpusError(f"Draft preview no longer matches {document_id}; prepare it again")
+
+        approved = KnowledgeMetadata.model_validate(
+            {**draft.model_dump(), "status": "approved", "reviewed_by": reviewed_by}
+        )
+        source_review = SourceReview(
+            source_sha256=source_sha256, fingerprint=approved.review_fingerprint(source_sha256)
+        )
+        approved = KnowledgeMetadata.model_validate(
+            {**approved.model_dump(), "source_review": source_review}
+        )
+        data = json.loads(original)
+        data["documents"][catalog.documents.index(draft)].update(
+            status=approved.status,
+            reviewed_by=approved.reviewed_by,
+            source_review=source_review.model_dump(mode="json"),
+        )
+
+        with TemporaryDirectory(prefix=".review-", dir=catalog_path.parent) as directory:
+            staged_catalog = Path(directory) / catalog_path.name
+            _stage_catalog(catalog_path, staged_catalog, data)
+            os.replace(staged_catalog, catalog_path)
+    return approved
 
 
 def load_knowledge_corpus(

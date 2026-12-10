@@ -61,7 +61,7 @@ class LocalDocumentExtractor:
         runbook_metadata = RunbookMetadata.model_validate(
             {
                 **metadata.model_dump(
-                    exclude={"document_type", "file"},
+                    exclude={"document_type", "file", "source_review"},
                 ),
                 "file": f"{metadata.id}.md",
             }
