@@ -35,18 +35,20 @@ POSITIVE_CASES = [
 
 @pytest.fixture(scope="module")
 def approved_corpus() -> tuple[KnowledgeDocument, ...]:
-    # The default path must work with base Markdown dependencies only.
     return load_knowledge_corpus(PROJECT_ROOT)
 
 
 def test_default_corpus_contains_only_the_explicitly_reviewed_documents(
     approved_corpus: tuple[KnowledgeDocument, ...],
 ) -> None:
-    assert {document.metadata.id for document in approved_corpus} == set(REVIEWED)
+    assert {
+        document.metadata.id
+        for document in approved_corpus
+        if document.metadata.source_review is None
+    } == set(REVIEWED)
     assert len(REVIEWED) == len(REVIEW["reviewed_documents"])
     assert REVIEWED
     assert all(document.metadata.status == "approved" for document in approved_corpus)
-    assert all(document.metadata.document_type == "runbook" for document in approved_corpus)
 
 
 @pytest.mark.parametrize("document_id", REVIEWED)
@@ -56,6 +58,7 @@ def test_approval_is_bound_to_reviewed_content_and_metadata(
     document = next(item for item in approved_corpus if item.metadata.id == document_id)
     entry = REVIEWED[document_id]
     metadata = document.metadata
+    assert metadata.document_type == "runbook"
     assert metadata.version == entry["version"]
     assert metadata.file == entry["file"]
     assert metadata.owner == REVIEW["owner"]

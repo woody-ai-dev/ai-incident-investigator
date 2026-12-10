@@ -1,4 +1,6 @@
+import json
 from enum import StrEnum
+from hashlib import sha256
 from pathlib import PurePosixPath
 from typing import Annotated, Literal, Self
 
@@ -14,6 +16,7 @@ MAX_EXTRACTED_CHARACTERS = 1_000_000
 MAX_PDF_PAGES = 50
 
 PositiveLine = Annotated[int, Field(strict=True, ge=1)]
+Sha256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 
 
 class ExtractionError(ValueError):
@@ -24,6 +27,11 @@ class DocumentFormat(StrEnum):
     MARKDOWN = "md"
     HTML = "html"
     PDF = "pdf"
+
+
+class SourceReview(KnowledgeModel):
+    source_sha256: Sha256
+    fingerprint: Sha256
 
 
 class KnowledgeMetadata(DocumentMetadata):
@@ -46,11 +54,32 @@ class KnowledgeMetadata(DocumentMetadata):
             ),
         ),
     ]
+    source_review: SourceReview | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @property
     def source_format(self) -> DocumentFormat:
         suffix = PurePosixPath(self.file).suffix.removeprefix(".")
         return DocumentFormat(suffix)
+
+    def review_fingerprint(self, source_sha256: str) -> str:
+        payload = {
+            "schema_version": 1,
+            "source_sha256": source_sha256,
+            "metadata": self.model_dump(mode="json", exclude={"source_review"}),
+        }
+        encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        return sha256(encoded.encode("utf-8")).hexdigest()
+
+    @model_validator(mode="after")
+    def validate_source_review(self) -> Self:
+        if self.source_review is not None:
+            if self.status != "approved":
+                raise ValueError("Source review requires approved status")
+            if self.source_review.fingerprint != self.review_fingerprint(
+                self.source_review.source_sha256
+            ):
+                raise ValueError("Source review fingerprint does not match the document metadata")
+        return self
 
 
 class KnowledgeCatalog(KnowledgeModel):
@@ -122,7 +151,7 @@ class DocumentBlock(KnowledgeModel):
 class KnowledgeDocument(KnowledgeModel):
     schema_version: Literal[1] = 1
     metadata: KnowledgeMetadata
-    source_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    source_sha256: Sha256
     extractor: str = Field(min_length=1, max_length=300)
     blocks: tuple[DocumentBlock, ...] = Field(
         min_length=1,
