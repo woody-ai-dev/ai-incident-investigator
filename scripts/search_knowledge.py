@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+from contextlib import closing
 from pathlib import Path
 
 from openai import OpenAI
@@ -9,12 +10,14 @@ from qdrant_client import QdrantClient
 from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
 
 from ai_incident_investigator.knowledge.corpus import load_knowledge_corpus
+from ai_incident_investigator.knowledge.documents import KnowledgeDocument
 from ai_incident_investigator.knowledge.embeddings import EmbeddingError, OpenAIEmbedder
 from ai_incident_investigator.knowledge.loader import CorpusError
 from ai_incident_investigator.knowledge.retrieval_chunks import (
     DEFAULT_POLICY,
     ChunkingError,
     ChunkingPolicy,
+    RetrievalChunk,
     prepare_corpus_chunks,
 )
 from ai_incident_investigator.knowledge.retrieval_context import (
@@ -28,9 +31,51 @@ from ai_incident_investigator.knowledge.vector_index import (
     QdrantKnowledgeIndex,
     SearchHit,
     SearchRequest,
+    inspect_knowledge_collection,
+    knowledge_collection_name,
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _qdrant_connection(url: str) -> QdrantClient:
+    return QdrantClient(url=url, api_key=os.getenv("QDRANT_API_KEY") or None, timeout=10)
+
+
+def _index_status(
+    documents: tuple[KnowledgeDocument, ...],
+    chunks: tuple[RetrievalChunk, ...],
+    *,
+    include_drafts: bool,
+    qdrant_url: str,
+) -> dict[str, object]:
+    output: dict[str, object] = {
+        "schema_version": 1,
+        "mode": "preview" if include_drafts else "approved",
+        "status": "empty",
+        "collection": None,
+        "chunk_count": len(chunks),
+        "indexed_point_count": None,
+        "documents": [
+            {
+                "id": document.metadata.id,
+                "version": document.metadata.version,
+                "review_status": document.metadata.status,
+                "source_sha256": document.source_sha256,
+            }
+            for document in documents
+        ],
+    }
+    if chunks:
+        spec = OpenAIEmbedder.spec
+        collection = knowledge_collection_name(chunks, spec, include_drafts=include_drafts)
+        with closing(_qdrant_connection(qdrant_url)) as connection:
+            inspection = inspect_knowledge_collection(
+                connection, collection, spec, expected_point_count=len(chunks)
+            )
+        output["collection"] = collection
+        output.update(inspection.model_dump(mode="json"))
+    return output
 
 
 def main() -> None:
@@ -42,9 +87,14 @@ def main() -> None:
     common.add_argument("--max-characters", type=int, default=DEFAULT_POLICY.max_characters)
     common.add_argument("--qdrant-url", default=os.getenv("QDRANT_URL", "http://127.0.0.1:6333"))
 
-    parser = argparse.ArgumentParser(description="Index, search, or assemble curated knowledge.")
+    parser = argparse.ArgumentParser(
+        description="Index, inspect, search, or assemble curated knowledge."
+    )
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("index", parents=[common])
+    commands.add_parser(
+        "status", parents=[common], help="Inspect the current index without writes."
+    )
 
     for name in ("search", "context"):
         command = commands.add_parser(name, parents=[common])
@@ -70,7 +120,7 @@ def main() -> None:
                 environment=args.environment,
                 limit=args.limit,
             )
-            if args.command != "index"
+            if args.command in ("search", "context")
             else None
         )
         context_policy = (
@@ -84,6 +134,13 @@ def main() -> None:
     try:
         documents = load_knowledge_corpus(args.root, include_drafts=args.include_drafts)
         chunks = prepare_corpus_chunks(documents, include_drafts=args.include_drafts, policy=policy)
+        if args.command == "status":
+            status = _index_status(
+                documents, chunks, include_drafts=args.include_drafts, qdrant_url=args.qdrant_url
+            )
+            print(json.dumps(status, ensure_ascii=False, indent=2))
+            return
+
         mode = "preview" if args.include_drafts else "approved"
         output: dict[str, object] = {
             "schema_version": 1,
@@ -107,27 +164,22 @@ def main() -> None:
             if not api_key:
                 parser.error("OPENAI_API_KEY is required for embedding operations")
 
-            connection = QdrantClient(
-                url=args.qdrant_url, api_key=os.getenv("QDRANT_API_KEY") or None, timeout=10
-            )
-            try:
-                with OpenAI(api_key=api_key, timeout=20, max_retries=2) as provider:
-                    embedder = OpenAIEmbedder(provider)
-                    index = QdrantKnowledgeIndex(connection, embedder)
-                    if request is None:
-                        output["collection"] = index.build(
-                            chunks, include_drafts=args.include_drafts
-                        )
-                    else:
-                        hits = index.search(chunks, request, include_drafts=args.include_drafts)
-                        if args.command == "search":
-                            output["hits"] = [hit.model_dump(mode="json") for hit in hits]
-                        output["collection"] = index.collection_name(
-                            chunks, include_drafts=args.include_drafts
-                        )
-                    output["embedding_total_tokens"] = embedder.total_tokens
-            finally:
-                connection.close()
+            with (
+                closing(_qdrant_connection(args.qdrant_url)) as connection,
+                OpenAI(api_key=api_key, timeout=20, max_retries=2) as provider,
+            ):
+                embedder = OpenAIEmbedder(provider)
+                index = QdrantKnowledgeIndex(connection, embedder)
+                if request is None:
+                    output["collection"] = index.build(chunks, include_drafts=args.include_drafts)
+                else:
+                    hits = index.search(chunks, request, include_drafts=args.include_drafts)
+                    if args.command == "search":
+                        output["hits"] = [hit.model_dump(mode="json") for hit in hits]
+                    output["collection"] = index.collection_name(
+                        chunks, include_drafts=args.include_drafts
+                    )
+                output["embedding_total_tokens"] = embedder.total_tokens
 
         if context_policy is not None:
             assert request is not None

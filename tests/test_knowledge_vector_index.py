@@ -19,6 +19,7 @@ from ai_incident_investigator.knowledge.vector_index import (
     KnowledgeIndexError,
     QdrantKnowledgeIndex,
     SearchRequest,
+    inspect_knowledge_collection,
 )
 
 if TYPE_CHECKING:
@@ -251,8 +252,21 @@ def test_same_index_contract_with_real_qdrant_server() -> None:
     name: str | None = None
     try:
         chunks = make_chunks()
-        index = QdrantKnowledgeIndex(connection, FakeEmbedder())
+        embedder = FakeEmbedder()
+        index = QdrantKnowledgeIndex(connection, embedder)
+        missing = inspect_knowledge_collection(
+            connection,
+            index.collection_name(chunks),
+            embedder.spec,
+            expected_point_count=len(chunks),
+        )
+        assert missing.status == "missing"
         name = index.build(chunks)
+        ready = inspect_knowledge_collection(
+            connection, name, embedder.spec, expected_point_count=len(chunks)
+        )
+        assert ready.status == "ready"
+        assert ready.indexed_point_count == len(chunks)
         assert index.search(chunks, request())[0].chunk == chunks[0]
     finally:
         if name is not None:

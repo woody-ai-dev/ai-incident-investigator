@@ -2,6 +2,7 @@ import json
 import runpy
 import sys
 from collections.abc import Sequence
+from hashlib import sha256
 from importlib.util import find_spec
 from pathlib import Path
 from typing import NoReturn
@@ -29,7 +30,7 @@ def invoke(monkeypatch: pytest.MonkeyPatch, *args: str) -> None:
     runpy.run_path(str(SCRIPT), run_name="__main__")
 
 
-@pytest.mark.parametrize("command", ["index", "search", "context"])
+@pytest.mark.parametrize("command", ["index", "search", "context", "status"])
 def test_empty_corpus_needs_no_provider_or_database(
     command: str,
     empty_root: Path,
@@ -48,16 +49,23 @@ def test_empty_corpus_needs_no_provider_or_database(
 
     extra = (
         ("--query", "heap", "--service", "order-service", "--environment", "local")
-        if command != "index"
+        if command in ("search", "context")
         else ()
     )
     invoke(monkeypatch, command, "--root", str(empty_root), *extra)
     result = json.loads(capsys.readouterr().out)
 
     assert result["mode"] == "approved"
-    assert result["chunk_count"] == result["embedding_total_tokens"] == 0
+    assert result["chunk_count"] == 0
     assert result["collection"] is None
 
+    if command == "status":
+        assert result["status"] == "empty"
+        assert result["indexed_point_count"] is None
+        assert result["documents"] == []
+        return
+
+    assert result["embedding_total_tokens"] == 0
     if command == "search":
         assert result["hits"] == []
     elif command == "context":
@@ -125,13 +133,8 @@ def test_context_policy_is_validated_before_loading_corpus(
     assert error.value.code == 2
 
 
-def test_cli_indexes_and_searches_with_real_qdrant_local(
-    empty_root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    import qdrant_client
-
-    from ai_incident_investigator.knowledge import embeddings
-
+@pytest.fixture
+def approved_root(empty_root: Path) -> Path:
     metadata = {
         "id": "cli-example",
         "title": "Heap checks",
@@ -148,6 +151,15 @@ def test_cli_indexes_and_searches_with_real_qdrant_local(
         json.dumps({"schema_version": 2, "include_runbooks": False, "documents": [metadata]})
     )
     (empty_root / "knowledge/example.md").write_text("Inspect heap observations.")
+    return empty_root
+
+
+def test_cli_indexes_and_searches_with_real_qdrant_local(
+    approved_root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import qdrant_client
+
+    from ai_incident_investigator.knowledge import embeddings
 
     class FixtureEmbedder:
         spec = embeddings.EmbeddingSpec(provider="fixture", model="fixture", dimensions=3)
@@ -164,14 +176,14 @@ def test_cli_indexes_and_searches_with_real_qdrant_local(
             patch.setattr(connection, "close", lambda: None)
             patch.setattr(embeddings, "OpenAIEmbedder", lambda provider: FixtureEmbedder())
 
-            invoke(monkeypatch, "index", "--root", str(empty_root))
+            invoke(monkeypatch, "index", "--root", str(approved_root))
             indexed = json.loads(capsys.readouterr().out)
 
             invoke(
                 monkeypatch,
                 "search",
                 "--root",
-                str(empty_root),
+                str(approved_root),
                 "--query",
                 "heap",
                 "--service",
@@ -189,7 +201,7 @@ def test_cli_indexes_and_searches_with_real_qdrant_local(
                 monkeypatch,
                 "context",
                 "--root",
-                str(empty_root),
+                str(approved_root),
                 "--query",
                 "heap",
                 "--service",
@@ -210,3 +222,116 @@ def test_cli_indexes_and_searches_with_real_qdrant_local(
             assert assembled["assembly"]["omitted"] == []
     finally:
         connection.close()
+
+
+def test_status_checks_current_snapshot_without_provider_or_writes(
+    approved_root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import openai
+    import qdrant_client
+    from qdrant_client import models
+
+    from ai_incident_investigator.knowledge.corpus import load_knowledge_corpus
+    from ai_incident_investigator.knowledge.embeddings import OpenAIEmbedder
+    from ai_incident_investigator.knowledge.retrieval_chunks import prepare_corpus_chunks
+    from ai_incident_investigator.knowledge.vector_index import QdrantKnowledgeIndex
+
+    class FixtureEmbedder:
+        spec = OpenAIEmbedder.spec
+
+        def embed(self, texts: Sequence[str]) -> list[list[float]]:
+            return [[1.0, *([0.0] * (self.spec.dimensions - 1))] for _ in texts]
+
+    def forbidden(*args: object, **kwargs: object) -> NoReturn:
+        raise AssertionError("Index status must not initialize an embedding provider")
+
+    connection = qdrant_client.QdrantClient(":memory:")
+    index = QdrantKnowledgeIndex(connection, FixtureEmbedder())
+    chunks = prepare_corpus_chunks(load_knowledge_corpus(approved_root))
+    preview_collection = index.build(chunks, include_drafts=True)
+    collection = index.collection_name(chunks)
+    source = approved_root / "knowledge/example.md"
+
+    def read_status(*args: str) -> dict[str, object]:
+        invoke(monkeypatch, "status", "--root", str(approved_root), *args)
+        result: dict[str, object] = json.loads(capsys.readouterr().out)
+        return result
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.delenv("OPENAI_API_KEY", raising=False)
+            patch.setattr(openai, "OpenAI", forbidden)
+            patch.setattr(OpenAIEmbedder, "__init__", forbidden)
+            patch.setattr(qdrant_client, "QdrantClient", lambda **kwargs: connection)
+            patch.setattr(connection, "close", lambda: None)
+
+            assert read_status() == {
+                "schema_version": 1,
+                "mode": "approved",
+                "status": "missing",
+                "collection": collection,
+                "chunk_count": 1,
+                "indexed_point_count": None,
+                "documents": [
+                    {
+                        "id": "cli-example",
+                        "version": 1,
+                        "review_status": "approved",
+                        "source_sha256": sha256(source.read_bytes()).hexdigest(),
+                    }
+                ],
+            }
+            assert not connection.collection_exists(collection)
+            preview = read_status("--include-drafts")
+            assert preview["mode"] == "preview"
+            assert preview["collection"] == preview_collection
+            assert preview["status"] == "ready"
+
+            connection.create_collection(
+                collection, vectors_config=models.VectorParams(size=3, distance=models.Distance.DOT)
+            )
+            incompatible = read_status()
+            assert incompatible["status"] == "incompatible"
+            assert incompatible["indexed_point_count"] is None
+            connection.delete_collection(collection)
+            connection.create_collection(
+                collection,
+                vectors_config=models.VectorParams(
+                    size=FixtureEmbedder.spec.dimensions, distance=models.Distance.COSINE
+                ),
+            )
+            incomplete = read_status()
+            assert incomplete["status"] == "incomplete"
+            assert incomplete["indexed_point_count"] == connection.count(collection).count == 0
+
+            assert index.build(chunks) == collection
+            ready = read_status()
+            assert ready["status"] == "ready"
+            assert ready["indexed_point_count"] == ready["chunk_count"] == 1
+
+            source.write_text("Inspect the latest heap observations.")
+            changed = read_status()
+            assert changed["status"] == "missing"
+            assert changed["collection"] != collection
+            assert connection.count(collection).count == 1
+    finally:
+        connection.close()
+
+
+def test_status_reports_qdrant_failure_separately_from_missing_index(
+    approved_root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import qdrant_client
+    from qdrant_client.http.exceptions import ResponseHandlingException
+
+    def unavailable(*args: object, **kwargs: object) -> NoReturn:
+        raise ResponseHandlingException(OSError("fixture connection failed"))
+
+    monkeypatch.setattr(qdrant_client, "QdrantClient", unavailable)
+    with pytest.raises(SystemExit) as error:
+        invoke(monkeypatch, "status", "--root", str(approved_root))
+
+    assert error.value.code == 1
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert "Qdrant request failed" in output.err

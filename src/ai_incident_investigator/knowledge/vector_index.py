@@ -1,7 +1,7 @@
 import json
 import math
 from hashlib import sha256
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Literal
 from uuid import NAMESPACE_URL, uuid5
 
 from pydantic import Field
@@ -35,6 +35,11 @@ class SearchHit(KnowledgeModel):
     score: float = Field(allow_inf_nan=False)
 
 
+class IndexStatus(KnowledgeModel):
+    status: Literal["missing", "incompatible", "incomplete", "ready"]
+    indexed_point_count: int | None = None
+
+
 def _point_id(chunk_id: str) -> str:
     return str(uuid5(NAMESPACE_URL, f"ai-incident-investigator:{chunk_id}"))
 
@@ -60,6 +65,32 @@ def knowledge_collection_name(
     return f"knowledge_{mode}_{sha256(identity).hexdigest()[:32]}"
 
 
+def inspect_knowledge_collection(
+    client: "QdrantClient",
+    collection: str,
+    spec: EmbeddingSpec,
+    *,
+    expected_point_count: int,
+) -> IndexStatus:
+    from qdrant_client import models
+
+    if not client.collection_exists(collection):
+        return IndexStatus(status="missing")
+    vectors = client.get_collection(collection).config.params.vectors
+    if (
+        not isinstance(vectors, models.VectorParams)
+        or vectors.size != spec.dimensions
+        or vectors.distance != models.Distance.COSINE
+    ):
+        return IndexStatus(status="incompatible")
+
+    point_count = client.count(collection, exact=True).count
+    return IndexStatus(
+        status="ready" if point_count == expected_point_count else "incomplete",
+        indexed_point_count=point_count,
+    )
+
+
 class QdrantKnowledgeIndex:
     def __init__(self, client: "QdrantClient", embedder: Embedder) -> None:
         self._client = client
@@ -70,28 +101,20 @@ class QdrantKnowledgeIndex:
     ) -> str:
         return knowledge_collection_name(chunks, self._embedder.spec, include_drafts=include_drafts)
 
-    def _check_config(self, collection: str) -> None:
-        from qdrant_client import models
-
-        vectors = self._client.get_collection(collection).config.params.vectors
-        if (
-            not isinstance(vectors, models.VectorParams)
-            or vectors.size != self._embedder.spec.dimensions
-            or vectors.distance != models.Distance.COSINE
-        ):
-            raise KnowledgeIndexError("Index embedding configuration does not match")
-
     def build(self, chunks: tuple[RetrievalChunk, ...], *, include_drafts: bool = False) -> str:
         from qdrant_client import models
 
         collection = self.collection_name(chunks, include_drafts=include_drafts)
         if not chunks:
             return collection
-        if self._client.collection_exists(collection):
-            self._check_config(collection)
-            if self._client.count(collection, exact=True).count == len(chunks):
-                return collection
-        else:
+        inspection = inspect_knowledge_collection(
+            self._client, collection, self._embedder.spec, expected_point_count=len(chunks)
+        )
+        if inspection.status == "ready":
+            return collection
+        if inspection.status == "incompatible":
+            raise KnowledgeIndexError("Index embedding configuration does not match")
+        if inspection.status == "missing":
             self._client.create_collection(
                 collection,
                 vectors_config=models.VectorParams(
@@ -142,11 +165,16 @@ class QdrantKnowledgeIndex:
         }
         if not eligible:
             return ()
-        if not self._client.collection_exists(collection):
-            raise KnowledgeIndexError("Current corpus is not indexed; run the index command")
-        self._check_config(collection)
-        if self._client.count(collection, exact=True).count != len(chunks):
-            raise KnowledgeIndexError("Current index is incomplete; run the index command")
+        inspection = inspect_knowledge_collection(
+            self._client, collection, self._embedder.spec, expected_point_count=len(chunks)
+        )
+        if inspection.status != "ready":
+            messages = {
+                "missing": "Current corpus is not indexed; run the index command",
+                "incompatible": "Index embedding configuration does not match",
+                "incomplete": "Current index is incomplete; run the index command",
+            }
+            raise KnowledgeIndexError(messages[inspection.status])
 
         vectors = self._embedder.embed([request.text])
         validate_vectors(vectors, count=1, dimensions=self._embedder.spec.dimensions)
