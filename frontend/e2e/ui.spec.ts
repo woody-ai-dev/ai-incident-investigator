@@ -2,6 +2,41 @@ import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { investigationReport, investigationRequest } from "./fixtures";
 
+test("resizes the navigation panel with pointer and keyboard and restores the width", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const separator = page.getByRole("separator", { name: "Resize navigation panel" });
+  const sidebar = page.locator("#workspace-sidebar");
+  await expect(sidebar).toHaveCSS("width", "220px");
+
+  const bounds = await separator.boundingBox();
+  if (!bounds) throw new Error("Missing navigation separator.");
+  const x = bounds.x + bounds.width / 2;
+  const y = bounds.y + 180;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 95, y, { steps: 4 });
+  await page.mouse.up();
+  await expect(sidebar).toHaveCSS("width", "315px");
+
+  await page.reload();
+  await expect(sidebar).toHaveCSS("width", "315px");
+  await separator.focus();
+  await separator.press("End");
+  await expect(sidebar).toHaveCSS("width", "360px");
+  await separator.press("ArrowLeft");
+  await expect(separator).toHaveAttribute("aria-valuenow", "348");
+  await separator.press("Home");
+  await expect(sidebar).toHaveCSS("width", "200px");
+  await separator.dblclick({ position: { x: 8, y: 180 } });
+  await expect(sidebar).toHaveCSS("width", "220px");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(separator).toBeHidden();
+  await expect(sidebar).toHaveCSS("width", "390px");
+});
+
 async function investigate(page: Page) {
   await page.getByLabel("From", { exact: true }).fill("2026-10-02T19:00");
   await page.getByLabel("Until (excluded)", { exact: true }).fill("2026-10-02T19:15");

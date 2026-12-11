@@ -57,6 +57,7 @@ class Settings(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     log_path: Path = Path("data/logs.jsonl")
+    knowledge_root: Path | None = None
     prometheus_url: HttpUrl | None = None
     actuator_target: ActuatorTarget | None = None
     database_url: SecretStr | None = Field(default=None, repr=False, exclude=True)
@@ -113,6 +114,7 @@ def get_settings() -> Settings:
                 "INVESTIGATOR_LOG_PATH",
                 "data/logs.jsonl",
             ),
+            "knowledge_root": os.environ.get("KNOWLEDGE_ROOT") or None,
             "prometheus_url": os.environ.get("PROMETHEUS_URL") or None,
             "database_url": SecretStr(raw_database_url) if raw_database_url else None,
             "actuator_target": (actuator_target if any(actuator_target.values()) else None),

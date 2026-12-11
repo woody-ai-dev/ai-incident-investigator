@@ -8,6 +8,7 @@ from sqlalchemy import Engine
 
 from ai_incident_investigator.investigations.ports import StorageError
 from ai_incident_investigator.investigations.router import router as investigations_router
+from ai_incident_investigator.knowledge.router import router as knowledge_router
 from ai_incident_investigator.settings import get_settings
 from ai_incident_investigator.storage.database import create_database_engine
 from ai_incident_investigator.storage.repository import SqlAlchemyInvestigationStore
@@ -53,6 +54,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
     application.include_router(investigations_router)
+    application.include_router(knowledge_router)
     application.include_router(usage_router)
     application.add_api_route("/health", health, methods=["GET"], tags=["health"])
     return application

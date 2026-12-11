@@ -6,6 +6,7 @@ import { defaultValues, recentWindow, validateForm, type FormValues } from "./fo
 import { INVESTIGATION_TARGETS } from "./targets";
 import styles from "./InvestigationForm.module.css";
 import controls from "../../components/FormControls.module.css";
+import workspace from "../../components/Workspace.module.css";
 
 type Props = {
   phase: "idle" | "loading" | "success" | "error";
@@ -87,7 +88,7 @@ export function InvestigationForm({ phase, evidenceCount, error, onSubmit, onCan
   return (
     <form
       ref={form}
-      className={styles.form}
+      className={`${workspace.panel} ${styles.form}`}
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
@@ -120,7 +121,7 @@ export function InvestigationForm({ phase, evidenceCount, error, onSubmit, onCan
         </div>
         <button
           type="button"
-          className={styles.textButton}
+          className={workspace.textButton}
           aria-pressed={windowMode === "relative"}
           disabled={busy}
           onClick={resetWindow}
@@ -229,7 +230,7 @@ export function InvestigationForm({ phase, evidenceCount, error, onSubmit, onCan
           Times use your browser timezone; requests use UTC. Metrics support windows up to one hour.
         </p>
         <div className={styles.formActions}>
-          <button type="submit" className={styles.primaryButton} disabled={busy}>
+          <button type="submit" className={workspace.primaryButton} disabled={busy}>
             {busy ? (
               "Investigating…"
             ) : (
