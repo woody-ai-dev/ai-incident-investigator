@@ -29,6 +29,10 @@ The local Vite server proxies `/api/` to `127.0.0.1:8000`; the Compose frontend 
 Nginx to proxy the same path to `investigator:8000`. No browser API key is required. The
 interface is a local demo and has no authentication yet.
 
+On desktop, drag the navigation panel's right edge to resize it. With the
+divider focused, use Left and Right for small adjustments and Home and End for
+the minimum and maximum. Double-click the divider to reset the width.
+
 Service and environment selectors use the explicit demo target list in
 `frontend/src/features/investigations/targets.ts`: currently `order-service` and
 `local`. This list is frontend configuration, not automatic service discovery. The menus
@@ -98,6 +102,30 @@ investigation form, including normal font weight. See [saved history behavior an
 Feature-specific UI pieces, including `SourceFlow`, live in
 `frontend/src/features/investigations/`. Form and report styles are kept in separate CSS
 modules; shared selectors and branding remain in `frontend/src/components/`.
+
+## Knowledge library
+
+On macOS or Linux, start the local backend from the corpus checkout:
+
+```bash
+KNOWLEDGE_ROOT="$PWD" uv run --locked uvicorn ai_incident_investigator.main:app
+```
+
+Run the frontend development server, then open
+[Knowledge library](http://127.0.0.1:5173/knowledge). The list shows document
+versions and review statuses from the catalog. Create a folder, then use a
+document's Folder menu to place it there or return it to Unfiled. Choose a view
+in the Folders panel to show its contents. Saved folders are listed alphabetically
+and scroll separately from All documents, Unfiled and the create-folder form.
+Refresh reloads the catalog and keeps the current folder open.
+
+The backend stores folder names and assignments in `knowledge/folders.json`
+under `KNOWLEDGE_ROOT`. The catalog and original sources retain their paths
+and contents. Folder changes require no review or index rebuild. The API reads
+catalog metadata without extracting sources or contacting Qdrant or OpenAI.
+Draft intake, preview, approval and index status are available through the
+[knowledge CLIs](knowledge.md). The default Compose demo leaves the library
+unconfigured. Enable it on the local backend with a writable knowledge directory.
 
 ## Browser end-to-end checks
 

@@ -87,7 +87,9 @@ def _combined_catalog(root: Path, catalog: KnowledgeCatalog) -> KnowledgeCatalog
     )
 
 
-def _load_metadata(root: Path) -> tuple[KnowledgeMetadata, ...]:
+def load_knowledge_metadata(root: Path) -> tuple[KnowledgeMetadata, ...]:
+    """Read the combined catalogs without opening or extracting document sources."""
+    root = root.resolve()
     try:
         catalog = _combined_catalog(
             root,
@@ -129,17 +131,17 @@ def _read_document_source(root: Path, metadata: KnowledgeMetadata) -> bytes:
 
 
 @contextmanager
-def _locked_catalog(catalog_path: Path) -> Iterator[None]:
+def lock_knowledge_directory(directory: Path) -> Iterator[None]:
     try:
         import fcntl
     except ImportError as exc:
         raise CorpusError(
-            "Updating the knowledge catalog requires a POSIX filesystem lock"
+            "Updating the knowledge library requires a POSIX filesystem lock"
         ) from exc
 
     # Lock the directory so replacing catalog.json does not replace the lock.
     try:
-        directory_fd = os.open(catalog_path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
         try:
             fcntl.flock(directory_fd, fcntl.LOCK_EX)
             yield
@@ -191,7 +193,7 @@ def add_knowledge_draft(
     source = _read_bytes(source_path, limit=MAX_SOURCE_BYTES)
     document = _extract_document(LocalDocumentExtractor(), metadata, source)
 
-    with _locked_catalog(catalog_path):
+    with lock_knowledge_directory(catalog_path.parent):
         _publish_draft(root, catalog_path, metadata, source)
     return document
 
@@ -244,7 +246,7 @@ def _require_draft(documents: tuple[KnowledgeMetadata, ...], document_id: str) -
 def load_knowledge_draft(root: Path, document_id: str) -> KnowledgeDocument:
     """Extract one catalogued draft without opening other documents."""
     root = root.resolve()
-    metadata = _require_draft(_load_metadata(root), document_id)
+    metadata = _require_draft(load_knowledge_metadata(root), document_id)
     return _extract_document(
         LocalDocumentExtractor(), metadata, _read_document_source(root, metadata)
     )
@@ -260,7 +262,7 @@ def approve_knowledge_draft(
     """Approve the previewed draft version in the general knowledge catalog."""
     root = root.resolve()
     catalog_path = _local_file(root, CATALOG_PATH)
-    with _locked_catalog(catalog_path):
+    with lock_knowledge_directory(catalog_path.parent):
         original = _read_bytes(_local_file(root, CATALOG_PATH), limit=MAX_CATALOG_BYTES)
         try:
             catalog = KnowledgeCatalog.model_validate_json(original)
@@ -307,7 +309,7 @@ def load_knowledge_corpus(
     if not root.is_dir():
         raise CorpusError("Knowledge root does not exist")
 
-    metadata = _load_metadata(root)
+    metadata = load_knowledge_metadata(root)
     active_extractor = extractor or LocalDocumentExtractor()
 
     documents: list[KnowledgeDocument] = []

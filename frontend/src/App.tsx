@@ -1,9 +1,11 @@
 import { useEffect, useRef } from "react";
 import { BrowserRouter, Link, NavLink, Route, Routes, useLocation } from "react-router";
 import { Logo } from "./components/Logo";
+import { ResizableSidebar } from "./components/ResizableSidebar";
 import { InvestigationWorkspace } from "./features/investigations/InvestigationWorkspace";
 import { InvestigationHistory } from "./features/history/InvestigationHistory";
 import { SavedInvestigation } from "./features/history/SavedInvestigation";
+import { KnowledgeLibrary } from "./features/knowledge/KnowledgeLibrary";
 import { UsageDashboard } from "./features/usage/UsageDashboard";
 import styles from "./App.module.css";
 
@@ -22,14 +24,16 @@ function WorkspaceRoutes() {
         ? "Incident Investigator"
         : location.pathname === "/usage"
           ? "Usage · Incident Investigator"
-          : "Investigations · Incident Investigator";
+          : location.pathname === "/knowledge"
+            ? "Knowledge library · Incident Investigator"
+            : "Investigations · Incident Investigator";
   }, [location.pathname]);
   return (
     <div className={styles.shell}>
       <a className={styles.skip} href="#main">
         Skip to content
       </a>
-      <aside className={styles.sidebar}>
+      <ResizableSidebar className={styles.sidebar}>
         <div className={styles.brand}>
           <Logo />
           <span>
@@ -45,6 +49,9 @@ function WorkspaceRoutes() {
           <NavLink to="/investigations">
             ≡ <span>Investigations</span>
           </NavLink>
+          <NavLink to="/knowledge">
+            ▤ <span>Knowledge library</span>
+          </NavLink>
           <NavLink to="/usage">
             ▥ <span>Usage</span>
           </NavLink>
@@ -57,17 +64,18 @@ function WorkspaceRoutes() {
             Conclusions with context.
           </p>
         </div>
-      </aside>
+      </ResizableSidebar>
       <main id="main" ref={main} tabIndex={-1} className={styles.main}>
         <header className={styles.header}>
           <span>WORKSPACE / LOCAL</span>
-          <span>Read-only investigation</span>
+          {location.pathname !== "/knowledge" && <span>Read-only investigation</span>}
         </header>
         <Routes>
           <Route path="/" element={<InvestigationWorkspace />} />
           <Route path="/investigations" element={<InvestigationHistory />} />
           <Route path="/investigations/:id" element={<SavedInvestigation />} />
           <Route path="/usage" element={<UsageDashboard />} />
+          <Route path="/knowledge" element={<KnowledgeLibrary />} />
           <Route
             path="*"
             element={

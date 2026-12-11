@@ -1,5 +1,6 @@
 import { Link } from "react-router";
 import { Logo } from "../../components/Logo";
+import workspace from "../../components/Workspace.module.css";
 import { SourceFlow } from "./SourceFlow";
 import { InvestigationForm } from "./InvestigationForm";
 import { ReportView } from "./ReportView";
@@ -10,7 +11,7 @@ export function InvestigationWorkspace() {
   const { state, lastResult, submit, cancel } = useInvestigation();
   return (
     <>
-      <div className={styles.title}>
+      <div className={workspace.title}>
         <p>FROM SIGNAL TO CONTEXT</p>
         <h1>Understand what happened.</h1>
         <span>Collect service evidence and inspect the reasoning behind each conclusion.</span>
@@ -64,7 +65,7 @@ export function InvestigationWorkspace() {
           <ReportView request={lastResult.request} report={lastResult.report} />
         </div>
       ) : (
-        <div className={styles.placeholder}>
+        <div className={`${workspace.emptyState} ${styles.placeholder}`}>
           <Logo />
           <h2>
             {state.phase === "loading"
