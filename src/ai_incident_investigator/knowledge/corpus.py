@@ -33,6 +33,10 @@ class DraftConflict(CorpusError):
     """A draft's ID or destination already exists."""
 
 
+class KnowledgeDocumentNotFound(CorpusError):
+    """The requested document is absent from the combined catalog."""
+
+
 def _local_file(root: Path, relative: str) -> Path:
     path = root
 
@@ -266,13 +270,29 @@ def _publish_draft(
             raise
 
 
-def _require_draft(documents: tuple[KnowledgeMetadata, ...], document_id: str) -> KnowledgeMetadata:
+def _require_document(
+    documents: tuple[KnowledgeMetadata, ...], document_id: str
+) -> KnowledgeMetadata:
     metadata = next((item for item in documents if item.id == document_id), None)
     if metadata is None:
-        raise CorpusError(f"Unknown knowledge document: {document_id}")
+        raise KnowledgeDocumentNotFound(f"Unknown knowledge document: {document_id}")
+    return metadata
+
+
+def _require_draft(documents: tuple[KnowledgeMetadata, ...], document_id: str) -> KnowledgeMetadata:
+    metadata = _require_document(documents, document_id)
     if metadata.status != "draft":
         raise CorpusError(f"Knowledge document is not a draft: {document_id}")
     return metadata
+
+
+def load_knowledge_document(root: Path, document_id: str) -> KnowledgeDocument:
+    """Extract one catalogued document without opening other sources."""
+    root = root.resolve()
+    metadata = _require_document(load_knowledge_metadata(root), document_id)
+    return _extract_document(
+        LocalDocumentExtractor(), metadata, _read_document_source(root, metadata)
+    )
 
 
 def load_knowledge_draft(root: Path, document_id: str) -> KnowledgeDocument:
