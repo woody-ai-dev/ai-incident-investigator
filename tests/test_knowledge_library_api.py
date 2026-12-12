@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -98,3 +99,71 @@ def test_creates_and_updates_folders_without_changing_corpus(
     assert library["documents"] == [moved.json()]
     assert client.put(url, json={"folder_id": None}).json()["folder_id"] is None
     assert catalog.read_bytes() == original
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Folder writes use POSIX filesystem locking")
+def test_delete_folder_unfiles_only_its_documents(app: FastAPI, library_root: Path) -> None:
+    client = TestClient(app)
+    catalog = library_root / "knowledge/catalog.json"
+    data = json.loads(catalog.read_bytes())
+    data["documents"].append(
+        {
+            **data["documents"][0],
+            "id": "other-notes",
+            "file": "knowledge/other-notes.md",
+            "title": "Other notes",
+        }
+    )
+    catalog.write_text(json.dumps(data), encoding="utf-8")
+    original = catalog.read_bytes()
+    source = catalog.parent / "deployment-notes.md"
+    source.write_bytes(b"# Deployment notes\n")
+    target = client.post("/knowledge/folders", json={"name": "Operations"}).json()
+    other = client.post("/knowledge/folders", json={"name": "Other"}).json()
+    for document_id, folder in (("deployment-notes", target), ("other-notes", other)):
+        response = client.put(
+            f"/knowledge/documents/{document_id}/folder", json={"folder_id": folder["id"]}
+        )
+        assert response.status_code == 200
+
+    url = f"/knowledge/folders/{target['id']}"
+    assert client.delete("/knowledge/folders/invalid-id").status_code == 422
+    response = client.delete(url)
+    assert response.status_code == 204
+    assert response.content == b""
+    library = TestClient(app).get("/knowledge/library").json()
+    assert library["folders"] == [other]
+    assert {document["id"]: document["folder_id"] for document in library["documents"]} == {
+        "deployment-notes": None,
+        "other-notes": other["id"],
+    }
+    assert library["documents"][0]["status"] == "draft"
+    assert library["documents"][0]["version"] == 2
+    assert catalog.read_bytes() == original
+    assert source.read_bytes() == b"# Deployment notes\n"
+    assert client.delete(url).status_code == 204
+    assert client.get("/knowledge/library").json() == library
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Folder writes use POSIX filesystem locking")
+def test_delete_folder_keeps_existing_state_if_atomic_update_fails(
+    app: FastAPI, library_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = TestClient(app)
+    folder = client.post("/knowledge/folders", json={"name": "Operations"}).json()
+    response = client.put(
+        "/knowledge/documents/deployment-notes/folder", json={"folder_id": folder["id"]}
+    )
+    assert response.status_code == 200
+    sidecar = library_root / "knowledge/folders.json"
+    before = sidecar.read_bytes()
+
+    def failed_replace(source: Path, destination: Path) -> None:
+        raise OSError("simulated write failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", failed_replace)
+        assert client.delete(f"/knowledge/folders/{folder['id']}").status_code == 503
+
+    assert sidecar.read_bytes() == before
+    assert client.get("/knowledge/library").json()["folders"] == [folder]

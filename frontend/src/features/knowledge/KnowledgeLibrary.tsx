@@ -1,9 +1,16 @@
-import { useState, type FormEvent } from "react";
-import { createFolder, readLibrary, setDocumentFolder, type Library } from "../../api/knowledge";
+import { useRef, useState, type FormEvent } from "react";
+import {
+  createFolder,
+  readLibrary,
+  setDocumentFolder,
+  type Folder,
+  type Library,
+} from "../../api/knowledge";
 import { SelectField } from "../../components/SelectField";
 import controls from "../../components/FormControls.module.css";
 import workspace from "../../components/Workspace.module.css";
 import { useReadResource } from "../history/useReadResource";
+import { DeleteFolderDialog } from "./DeleteFolderDialog";
 import styles from "./KnowledgeLibrary.module.css";
 
 function LibraryContents({
@@ -24,6 +31,8 @@ function LibraryContents({
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [folderToDelete, setFolderToDelete] = useState<Folder | null>(null);
+  const unfiledButton = useRef<HTMLButtonElement>(null);
   const busy = pending || refreshing;
   const folders = [...library.folders].sort((a, b) => a.name.localeCompare(b.name));
   const documentCounts = new Map<string | null, number>();
@@ -43,6 +52,7 @@ function LibraryContents({
   const selectedView =
     [...views, ...folderViews].find((view) => view.id === selection) ?? allDocuments;
   const activeView = selectedView.id;
+  const selectedFolder = folders.find((folder) => folder.id === activeView);
   const folderOptions = folders.map((folder) => ({ value: folder.id, label: folder.name }));
   const documents = library.documents.filter(
     (document) =>
@@ -91,6 +101,7 @@ function LibraryContents({
     return (
       <li key={view.id}>
         <button
+          ref={view.id === "unfiled" ? unfiledButton : undefined}
           type="button"
           className={styles.view}
           aria-pressed={activeView === view.id}
@@ -103,6 +114,20 @@ function LibraryContents({
         </button>
       </li>
     );
+  }
+
+  function handleFolderDeleted(folder: Folder) {
+    updateLibrary((current) => ({
+      folders: current.folders.filter((item) => item.id !== folder.id),
+      documents: current.documents.map((document) =>
+        document.folder_id === folder.id ? { ...document, folder_id: null } : document,
+      ),
+    }));
+    setFolderToDelete(null);
+    setSelection("unfiled");
+    setMessage(`Deleted folder ${folder.name}. Its documents are in Unfiled.`);
+    setError("");
+    unfiledButton.current?.focus();
   }
 
   return (
@@ -146,19 +171,31 @@ function LibraryContents({
               {documents.length} {documents.length === 1 ? "document" : "documents"}
             </p>
           </div>
-          <button
-            type="button"
-            className={workspace.textButton}
-            aria-disabled={busy}
-            onClick={() => {
-              if (busy) return;
-              setMessage("");
-              setError("");
-              refresh();
-            }}
-          >
-            Refresh
-          </button>
+          <div className={styles.folderActions}>
+            <button
+              type="button"
+              className={workspace.textButton}
+              aria-disabled={busy}
+              onClick={() => {
+                if (busy) return;
+                setMessage("");
+                setError("");
+                refresh();
+              }}
+            >
+              Refresh
+            </button>
+            {selectedFolder && (
+              <button
+                type="button"
+                className={`${workspace.textButton} ${styles.deleteAction}`}
+                disabled={busy}
+                onClick={() => setFolderToDelete(selectedFolder)}
+              >
+                Delete folder
+              </button>
+            )}
+          </div>
         </header>
         <p className={styles.feedback} role="status">
           {refreshing ? "Refreshing documents…" : pending ? "Saving…" : message}
@@ -217,6 +254,13 @@ function LibraryContents({
           </ul>
         )}
       </section>
+      {folderToDelete && (
+        <DeleteFolderDialog
+          folder={folderToDelete}
+          onDismiss={() => setFolderToDelete(null)}
+          onDeleted={() => handleFolderDeleted(folderToDelete)}
+        />
+      )}
     </div>
   );
 }

@@ -1,7 +1,8 @@
 from pathlib import Path
 from typing import Annotated
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 
 from ai_incident_investigator.knowledge.library import (
     CreateFolder,
@@ -12,6 +13,7 @@ from ai_incident_investigator.knowledge.library import (
     LibraryItemNotFound,
     SetDocumentFolder,
     create_folder,
+    delete_folder,
     list_library,
     set_document_folder,
 )
@@ -47,6 +49,17 @@ def add_folder(request: CreateFolder, root: LibraryRoot) -> Folder:
         raise HTTPException(status_code=409, detail=str(exc)) from None
     except CorpusError:
         raise HTTPException(status_code=503, detail="Could not save knowledge folders.") from None
+
+
+@router.delete("/folders/{folder_id}", status_code=204)
+def remove_folder(folder_id: UUID, root: LibraryRoot) -> Response:
+    try:
+        delete_folder(root, folder_id)
+    except CorpusError:
+        raise HTTPException(
+            status_code=503, detail="Could not delete the knowledge folder."
+        ) from None
+    return Response(status_code=204)
 
 
 @router.put("/documents/{document_id}/folder")

@@ -142,6 +142,23 @@ def create_folder(root: Path, request: CreateFolder) -> Folder:
     return folder
 
 
+def delete_folder(root: Path, folder_id: UUID) -> None:
+    root = root.resolve()
+    path = root / "knowledge/folders.json"
+    with lock_knowledge_directory(path.parent):
+        load_knowledge_metadata(root)
+        organization = _read_organization(path)
+        folders = tuple(folder for folder in organization.folders if folder.id != folder_id)
+        if len(folders) == len(organization.folders):
+            return
+        assignments = {
+            document_id: assigned_folder
+            for document_id, assigned_folder in organization.assignments.items()
+            if assigned_folder != folder_id
+        }
+        _write_organization(path, _Organization(folders=folders, assignments=assignments))
+
+
 def set_document_folder(root: Path, document_id: str, folder_id: UUID | None) -> LibraryDocument:
     root = root.resolve()
     path = root / "knowledge/folders.json"
