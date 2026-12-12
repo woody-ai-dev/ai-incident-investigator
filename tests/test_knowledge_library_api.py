@@ -7,6 +7,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from ai_incident_investigator.knowledge.documents import MAX_SOURCE_BYTES
+
 
 @pytest.fixture
 def library_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -167,3 +169,102 @@ def test_delete_folder_keeps_existing_state_if_atomic_update_fails(
 
     assert sidecar.read_bytes() == before
     assert client.get("/knowledge/library").json()["folders"] == [folder]
+
+
+UPLOAD_FIELDS = {
+    "id": "incident-review",
+    "title": "Incident review",
+    "document_type": "postmortem",
+    "service": "order-service",
+    "environment": "local",
+    "owner": "ops",
+}
+UPLOAD_HEADERS = {"X-Requested-With": "XMLHttpRequest"}
+
+
+def _draft_parts(filename: str, content: bytes) -> dict[str, tuple[str | None, bytes]]:
+    return {
+        "file": (filename, content),
+        "metadata": (None, json.dumps(UPLOAD_FIELDS).encode()),
+    }
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Draft writes use POSIX filesystem locking")
+def test_upload_preserves_original_bytes_and_supports_folder_placement(
+    app: FastAPI, library_root: Path
+) -> None:
+    client = TestClient(app)
+    source = b"# Incident review\r\n\r\nInspect the queue.\r\n"
+    parts = _draft_parts("../../Uploaded.MD", source)
+    response = client.post("/knowledge/drafts", files=parts, headers=UPLOAD_HEADERS)
+    assert response.status_code == 201
+    document = response.json()
+    assert document["id"] == "incident-review"
+    assert document["folder_id"] is None
+    assert document["status"] == "draft"
+    assert (library_root / "knowledge/incident-review.md").read_bytes() == source
+    catalog = json.loads((library_root / "knowledge/catalog.json").read_bytes())
+    assert catalog["documents"][-1]["file"] == "knowledge/incident-review.md"
+    assert catalog["documents"][-1]["applicability"] == []
+
+    folder = client.post("/knowledge/folders", json={"name": "Operations"}).json()
+    moved = client.put(
+        "/knowledge/documents/incident-review/folder", json={"folder_id": folder["id"]}
+    )
+    assert moved.status_code == 200
+    assert moved.json()["folder_id"] == folder["id"]
+    assert client.post("/knowledge/drafts", files=parts, headers=UPLOAD_HEADERS).status_code == 409
+    assert (library_root / "knowledge/incident-review.md").read_bytes() == source
+
+
+@pytest.mark.parametrize(
+    ("filename", "content", "with_header", "status"),
+    [
+        ("uploaded.md", b"# Valid text\n", False, 403),
+        ("uploaded.exe", b"unsupported", True, 415),
+        ("uploaded.md", b"", True, 422),
+        ("uploaded.md", b"\xff", True, 422),
+        ("uploaded.md", b"x" * (MAX_SOURCE_BYTES + 32 * 1024), True, 413),
+    ],
+)
+def test_rejected_upload_keeps_the_catalog_and_sources_unchanged(
+    app: FastAPI, library_root: Path, filename: str, content: bytes, with_header: bool, status: int
+) -> None:
+    catalog = library_root / "knowledge/catalog.json"
+    original = catalog.read_bytes()
+    response = TestClient(app).post(
+        "/knowledge/drafts",
+        files=_draft_parts(filename, content),
+        headers=UPLOAD_HEADERS if with_header else {},
+    )
+    assert response.status_code == status
+    assert catalog.read_bytes() == original
+    assert list(catalog.parent.iterdir()) == [catalog]
+
+
+def test_upload_rejects_file_over_limit_within_the_multipart_envelope(
+    app: FastAPI, library_root: Path
+) -> None:
+    response = TestClient(app).post(
+        "/knowledge/drafts",
+        files=_draft_parts("uploaded.md", b"x" * (MAX_SOURCE_BYTES + 1)),
+        headers=UPLOAD_HEADERS,
+    )
+    assert response.status_code == 413
+    assert response.json()["detail"] == "The file exceeds the 10 MiB limit."
+
+
+@pytest.mark.document_conversion
+@pytest.mark.skipif(sys.platform == "win32", reason="Draft writes use POSIX filesystem locking")
+@pytest.mark.parametrize("filename", ["service-overview.html", "text-native.pdf"])
+def test_upload_accepts_existing_html_and_pdf_fixtures(
+    app: FastAPI, library_root: Path, filename: str
+) -> None:
+    pytest.importorskip("docling")
+    fixture = Path(__file__).parent / "fixtures" / "knowledge" / filename
+    content = fixture.read_bytes()
+    response = TestClient(app).post(
+        "/knowledge/drafts", files=_draft_parts(filename, content), headers=UPLOAD_HEADERS
+    )
+    assert response.status_code == 201
+    assert (library_root / f"knowledge/incident-review{fixture.suffix}").read_bytes() == content

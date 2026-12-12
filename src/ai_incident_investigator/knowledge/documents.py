@@ -34,14 +34,11 @@ class SourceReview(KnowledgeModel):
     fingerprint: Sha256
 
 
+DocumentType = Literal["runbook", "architecture", "configuration", "deployment", "postmortem"]
+
+
 class KnowledgeMetadata(DocumentMetadata):
-    document_type: Literal[
-        "runbook",
-        "architecture",
-        "configuration",
-        "deployment",
-        "postmortem",
-    ]
+    document_type: DocumentType
 
     file: Annotated[
         str,

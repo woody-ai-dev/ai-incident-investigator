@@ -25,6 +25,21 @@ const detailSchema = z.object({ detail: z.string() });
 export type Library = z.infer<typeof librarySchema>;
 export type LibraryDocument = z.infer<typeof documentSchema>;
 export type Folder = z.infer<typeof folderSchema>;
+export const documentTypes = [
+  "runbook",
+  "architecture",
+  "configuration",
+  "deployment",
+  "postmortem",
+] as const;
+export type DraftUploadFields = {
+  id: string;
+  title: string;
+  document_type: string;
+  service: string;
+  environment: string;
+  owner: string;
+};
 
 async function libraryResponse(path: string, options: RequestInit): Promise<Response> {
   const response = await fetchApi(`/api/knowledge${path}`, options);
@@ -66,6 +81,17 @@ export function createFolder(name: string) {
 
 export async function deleteFolder(id: string): Promise<void> {
   await libraryResponse(`/folders/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+export function uploadDraft(file: File, metadata: DraftUploadFields) {
+  const body = new FormData();
+  body.set("file", file);
+  body.set("metadata", JSON.stringify(metadata));
+  return request("/drafts", documentSchema, {
+    method: "POST",
+    headers: { Accept: "application/json", "X-Requested-With": "XMLHttpRequest" },
+    body,
+  });
 }
 
 export function setDocumentFolder(id: string, folderId: string | null) {

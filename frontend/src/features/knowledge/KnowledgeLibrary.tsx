@@ -1,10 +1,11 @@
-import { useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useRef, useState, type FormEvent } from "react";
 import {
   createFolder,
   readLibrary,
   setDocumentFolder,
   type Folder,
   type Library,
+  type LibraryDocument,
 } from "../../api/knowledge";
 import { SelectField } from "../../components/SelectField";
 import controls from "../../components/FormControls.module.css";
@@ -12,6 +13,8 @@ import workspace from "../../components/Workspace.module.css";
 import { useReadResource } from "../history/useReadResource";
 import { DeleteFolderDialog } from "./DeleteFolderDialog";
 import styles from "./KnowledgeLibrary.module.css";
+
+const UploadDraftDialog = lazy(() => import("./UploadDraftDialog"));
 
 function LibraryContents({
   library,
@@ -32,6 +35,7 @@ function LibraryContents({
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [folderToDelete, setFolderToDelete] = useState<Folder | null>(null);
+  const [uploadOpen, setUploadOpen] = useState(false);
   const unfiledButton = useRef<HTMLButtonElement>(null);
   const busy = pending || refreshing;
   const folders = [...library.folders].sort((a, b) => a.name.localeCompare(b.name));
@@ -130,6 +134,14 @@ function LibraryContents({
     unfiledButton.current?.focus();
   }
 
+  function handleUploaded(document: LibraryDocument, placementIssue: string) {
+    updateLibrary((current) => ({ ...current, documents: [...current.documents, document] }));
+    setUploadOpen(false);
+    setSelection(document.folder_id ?? "unfiled");
+    setMessage(`Uploaded ${document.title} as a draft.`);
+    setError(placementIssue);
+  }
+
   return (
     <div className={styles.layout}>
       <section className={workspace.panel} aria-labelledby="library-folders">
@@ -172,6 +184,14 @@ function LibraryContents({
             </p>
           </div>
           <div className={styles.folderActions}>
+            <button
+              type="button"
+              className={`${workspace.primaryButton} ${styles.uploadAction}`}
+              disabled={busy}
+              onClick={() => setUploadOpen(true)}
+            >
+              Upload draft
+            </button>
             <button
               type="button"
               className={workspace.textButton}
@@ -260,6 +280,16 @@ function LibraryContents({
           onDismiss={() => setFolderToDelete(null)}
           onDeleted={() => handleFolderDeleted(folderToDelete)}
         />
+      )}
+      {uploadOpen && (
+        <Suspense fallback={<p role="status">Loading upload form…</p>}>
+          <UploadDraftDialog
+            folder={selectedFolder}
+            existingIds={library.documents.map((document) => document.id)}
+            onDismiss={() => setUploadOpen(false)}
+            onUploaded={handleUploaded}
+          />
+        </Suspense>
       )}
     </div>
   );
