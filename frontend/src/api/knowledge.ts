@@ -6,7 +6,7 @@ const folderSchema = z.strictObject({
   id: z.uuid(),
   name: z.string().min(1).max(100),
 });
-const documentSchema = z.strictObject({
+export const documentSchema = z.strictObject({
   id: identifier,
   title: z.string().min(1).max(200),
   format: z.enum(["md", "html", "pdf"]),
@@ -56,7 +56,11 @@ async function libraryResponse(path: string, options: RequestInit): Promise<Resp
   return response;
 }
 
-async function request<T>(path: string, schema: z.ZodType<T>, options: RequestInit): Promise<T> {
+export async function requestKnowledge<T>(
+  path: string,
+  schema: z.ZodType<T>,
+  options: RequestInit,
+): Promise<T> {
   const response = await libraryResponse(path, options);
   const result = schema.safeParse(await readJson(response));
   if (!result.success) {
@@ -66,13 +70,16 @@ async function request<T>(path: string, schema: z.ZodType<T>, options: RequestIn
 }
 
 export function readLibrary(signal: AbortSignal): Promise<Library> {
-  return request("/library", librarySchema, { headers: { Accept: "application/json" }, signal });
+  return requestKnowledge("/library", librarySchema, {
+    headers: { Accept: "application/json" },
+    signal,
+  });
 }
 
 const jsonHeaders = { Accept: "application/json", "Content-Type": "application/json" };
 
 export function createFolder(name: string) {
-  return request("/folders", folderSchema, {
+  return requestKnowledge("/folders", folderSchema, {
     method: "POST",
     headers: jsonHeaders,
     body: JSON.stringify({ name }),
@@ -87,7 +94,7 @@ export function uploadDraft(file: File, metadata: DraftUploadFields) {
   const body = new FormData();
   body.set("file", file);
   body.set("metadata", JSON.stringify(metadata));
-  return request("/drafts", documentSchema, {
+  return requestKnowledge("/drafts", documentSchema, {
     method: "POST",
     headers: { Accept: "application/json", "X-Requested-With": "XMLHttpRequest" },
     body,
@@ -95,7 +102,7 @@ export function uploadDraft(file: File, metadata: DraftUploadFields) {
 }
 
 export function setDocumentFolder(id: string, folderId: string | null) {
-  return request(`/documents/${encodeURIComponent(id)}/folder`, documentSchema, {
+  return requestKnowledge(`/documents/${encodeURIComponent(id)}/folder`, documentSchema, {
     method: "PUT",
     headers: jsonHeaders,
     body: JSON.stringify({ folder_id: folderId }),

@@ -15,6 +15,7 @@ import { DeleteFolderDialog } from "./DeleteFolderDialog";
 import styles from "./KnowledgeLibrary.module.css";
 
 const UploadDraftDialog = lazy(() => import("./UploadDraftDialog"));
+const DocumentPreviewDialog = lazy(() => import("./DocumentPreviewDialog"));
 
 function LibraryContents({
   library,
@@ -36,6 +37,7 @@ function LibraryContents({
   const [error, setError] = useState("");
   const [folderToDelete, setFolderToDelete] = useState<Folder | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [previewDocument, setPreviewDocument] = useState<LibraryDocument | null>(null);
   const unfiledButton = useRef<HTMLButtonElement>(null);
   const busy = pending || refreshing;
   const folders = [...library.folders].sort((a, b) => a.name.localeCompare(b.name));
@@ -250,6 +252,14 @@ function LibraryContents({
                       {document.format.toUpperCase()} · Version {document.version} ·{" "}
                       {document.service} / {document.environment}
                     </p>
+                    <button
+                      type="button"
+                      className={workspace.textButton}
+                      disabled={busy}
+                      onClick={() => setPreviewDocument(document)}
+                    >
+                      Preview<span className={styles.srOnly}> {document.title}</span>
+                    </button>
                   </div>
                   <span className={styles.status} data-status={document.status}>
                     {document.status === "approved" ? "Approved" : "Draft"}
@@ -291,11 +301,19 @@ function LibraryContents({
           />
         </Suspense>
       )}
+      {previewDocument && (
+        <Suspense fallback={<p role="status">Loading preview…</p>}>
+          <DocumentPreviewDialog
+            document={previewDocument}
+            onDismiss={() => setPreviewDocument(null)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }
 
-export function KnowledgeLibrary() {
+export default function KnowledgeLibrary() {
   const result = useReadResource("knowledge-library", readLibrary);
   const [snapshot, setSnapshot] = useState<{ source: Library; current: Library } | null>(null);
   if (result.status === "success" && result.data !== snapshot?.source) {
