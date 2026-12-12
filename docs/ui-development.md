@@ -119,6 +119,10 @@ in the Folders panel to show its contents. Saved folders are listed alphabetical
 and scroll separately from All documents, Unfiled and the create-folder form.
 Refresh reloads the catalog and keeps the current folder open.
 
+To remove a folder, open it and choose Delete folder. Confirm the folder name in
+the dialog. Its documents move to Unfiled, where they remain available with
+their current versions and review statuses.
+
 The backend stores folder names and assignments in `knowledge/folders.json`
 under `KNOWLEDGE_ROOT`. The catalog and original sources retain their paths
 and contents. Folder changes require no review or index rebuild. The API reads

@@ -152,3 +152,66 @@ test("scrolls long folder lists independently and shows an inset keyboard focus 
   );
   await expect(page.getByRole("heading", { name: "Folder 30", exact: true })).toBeVisible();
 });
+
+test("confirms folder deletion and moves its documents to Unfiled", async ({ page }) => {
+  const folder = { id: "00000000-0000-4000-8000-000000000001", name: "Operations" };
+  const entry = {
+    id: "deployment-notes",
+    title: "Deployment notes",
+    format: "md",
+    version: 2,
+    service: "order-service",
+    environment: "local",
+    status: "approved",
+    folder_id: folder.id as string | null,
+  };
+  let requests = 0;
+  await page.route("**/api/knowledge/library", (route) =>
+    route.fulfill({ json: { folders: entry.folder_id ? [folder] : [], documents: [entry] } }),
+  );
+  await page.route(`**/api/knowledge/folders/${folder.id}`, async (route) => {
+    expect(route.request().method()).toBe("DELETE");
+    requests += 1;
+    if (requests === 1) {
+      await route.fulfill({
+        status: 503,
+        json: { detail: "Could not delete the knowledge folder." },
+      });
+      return;
+    }
+    entry.folder_id = null;
+    await route.fulfill({ status: 204 });
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/knowledge");
+  const folderView = page.getByRole("button", { name: folder.name, exact: true });
+  await folderView.click();
+  const trigger = page.getByRole("button", { name: "Delete folder" });
+  await trigger.click();
+  const dialog = page.getByRole("dialog", { name: "Delete folder?" });
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await expect(dialog).toContainText("Its documents will move to Unfiled.");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+  expect(requests).toBe(0);
+
+  await trigger.click();
+  const confirm = dialog.getByRole("button", { name: "Delete folder" });
+  await confirm.click();
+  await expect(dialog.getByRole("alert")).toHaveText("Could not delete the knowledge folder.");
+  await confirm.click();
+  await expect(dialog).toBeHidden();
+  expect(requests).toBe(2);
+  await expect(folderView).toHaveCount(0);
+  const unfiled = page.getByRole("button", { name: "Unfiled" });
+  await expect(unfiled).toBeFocused();
+  await expect(unfiled).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("heading", { name: entry.title })).toBeVisible();
+  await expect(page.getByText("Approved", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Version 2/)).toBeVisible();
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await expect(unfiled).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("heading", { name: entry.title })).toBeVisible();
+});

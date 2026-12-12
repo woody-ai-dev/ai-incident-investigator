@@ -103,6 +103,50 @@
   min-width: 0;
 }
 
+.folderActions,
+.dialogActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px 16px;
+}
+
+.folderActions {
+  flex-shrink: 0;
+  max-width: 50%;
+}
+
+.deleteAction {
+  color: #a33b48;
+}
+
+.deleteDialog {
+  width: min(440px, calc(100vw - 32px));
+  color: #243146;
+}
+
+.deleteDialog::backdrop {
+  background: #18253666;
+}
+
+.dialogDescription {
+  margin: 12px 0 20px;
+  color: #526783;
+  font-size: 14px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.confirmDelete {
+  min-width: 0;
+  border-color: #963542;
+  background: #a33b48;
+}
+
+.confirmDelete:hover:not(:disabled) {
+  background: #8e303d;
+}
+
 .documentCount,
 .details p {
   margin: 4px 0 0;

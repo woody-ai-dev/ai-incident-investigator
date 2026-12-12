@@ -24,8 +24,9 @@ const detailSchema = z.object({ detail: z.string() });
 
 export type Library = z.infer<typeof librarySchema>;
 export type LibraryDocument = z.infer<typeof documentSchema>;
+export type Folder = z.infer<typeof folderSchema>;
 
-async function request<T>(path: string, schema: z.ZodType<T>, options: RequestInit): Promise<T> {
+async function libraryResponse(path: string, options: RequestInit): Promise<Response> {
   const response = await fetchApi(`/api/knowledge${path}`, options);
   if (!response.ok) {
     const body = await readJson(response).catch(() => undefined);
@@ -37,6 +38,11 @@ async function request<T>(path: string, schema: z.ZodType<T>, options: RequestIn
       response.status,
     );
   }
+  return response;
+}
+
+async function request<T>(path: string, schema: z.ZodType<T>, options: RequestInit): Promise<T> {
+  const response = await libraryResponse(path, options);
   const result = schema.safeParse(await readJson(response));
   if (!result.success) {
     throw new ApiError("The API returned invalid knowledge library data.", response.status);
@@ -56,6 +62,10 @@ export function createFolder(name: string) {
     headers: jsonHeaders,
     body: JSON.stringify({ name }),
   });
+}
+
+export async function deleteFolder(id: string): Promise<void> {
+  await libraryResponse(`/folders/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
 export function setDocumentFolder(id: string, folderId: string | null) {
