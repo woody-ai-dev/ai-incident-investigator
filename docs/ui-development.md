@@ -123,11 +123,24 @@ To remove a folder, open it and choose Delete folder. Confirm the folder name in
 the dialog. Its documents move to Unfiled, where they remain available with
 their current versions and review statuses.
 
+Choose Upload draft from any view. The selected folder is its destination.
+All documents and Unfiled both upload to Unfiled. Drop a file into the upload
+area or choose it with the file picker. The form suggests a unique document ID
+from the filename, which can be edited. Supply a title, type, scope and owner.
+Markdown, HTML and PDF with a text layer are
+accepted up to 10 MiB. Start FastAPI with `uv run --locked --extra ingestion`
+to enable HTML and PDF extraction.
+
+The upload saves the original bytes as a reference-only draft. Folder placement
+is a separate step, so an unavailable destination does not require re-uploading
+the source. Refresh the library to check its final location. Preview, approval
+and indexing remain deliberate CLI steps.
+
 The backend stores folder names and assignments in `knowledge/folders.json`
 under `KNOWLEDGE_ROOT`. The catalog and original sources retain their paths
 and contents. Folder changes require no review or index rebuild. The API reads
 catalog metadata without extracting sources or contacting Qdrant or OpenAI.
-Draft intake, preview, approval and index status are available through the
+Preview, approval and index status are available through the
 [knowledge CLIs](knowledge.md). The default Compose demo leaves the library
 unconfigured. Enable it on the local backend with a writable knowledge directory.
 

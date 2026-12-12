@@ -29,6 +29,10 @@ MAX_CORPUS_BYTES = 50 * 1024 * 1024
 CATALOG_PATH = "knowledge/catalog.json"
 
 
+class DraftConflict(CorpusError):
+    """A draft's ID or destination already exists."""
+
+
 def _local_file(root: Path, relative: str) -> Path:
     path = root
 
@@ -171,6 +175,35 @@ def add_knowledge_draft(
     owner: str,
 ) -> KnowledgeDocument:
     """Register a new reference-only draft and return its extracted preview."""
+    if not source_path.is_file():
+        raise CorpusError(f"Draft source must be a regular file: {source_path}")
+    return add_knowledge_draft_bytes(
+        root,
+        _read_bytes(source_path, limit=MAX_SOURCE_BYTES),
+        source_suffix=source_path.suffix.lower(),
+        document_id=document_id,
+        title=title,
+        document_type=document_type,
+        service=service,
+        environment=environment,
+        owner=owner,
+    )
+
+
+def add_knowledge_draft_bytes(
+    root: Path,
+    source: bytes,
+    *,
+    source_suffix: str,
+    document_id: str,
+    title: str,
+    document_type: str,
+    service: str,
+    environment: str,
+    owner: str,
+) -> KnowledgeDocument:
+    if not 0 < len(source) <= MAX_SOURCE_BYTES:
+        raise CorpusError("Draft source is empty or too large")
     metadata = KnowledgeMetadata.model_validate(
         {
             "id": document_id,
@@ -183,14 +216,11 @@ def add_knowledge_draft(
             "status": "draft",
             "reviewed_by": None,
             "applicability": [],
-            "file": f"knowledge/{document_id}{source_path.suffix.lower()}",
+            "file": f"knowledge/{document_id}{source_suffix}",
         }
     )
     root = root.resolve()
     catalog_path = _local_file(root, CATALOG_PATH)
-    if not source_path.is_file():
-        raise CorpusError(f"Draft source must be a regular file: {source_path}")
-    source = _read_bytes(source_path, limit=MAX_SOURCE_BYTES)
     document = _extract_document(LocalDocumentExtractor(), metadata, source)
 
     with lock_knowledge_directory(catalog_path.parent):
@@ -204,12 +234,14 @@ def _publish_draft(
     original = _read_bytes(_local_file(root, CATALOG_PATH), limit=MAX_CATALOG_BYTES)
     try:
         catalog = KnowledgeCatalog.model_validate_json(original)
-        updated = KnowledgeCatalog(
+        combined = _combined_catalog(root, catalog)
+        if any(item.id == metadata.id for item in combined.documents):
+            raise DraftConflict("Knowledge document IDs must be unique")
+        KnowledgeCatalog(
             schema_version=catalog.schema_version,
-            include_runbooks=catalog.include_runbooks,
-            documents=(*catalog.documents, metadata),
+            include_runbooks=False,
+            documents=(*combined.documents, metadata),
         )
-        _combined_catalog(root, updated)
     except ValidationError as exc:
         raise CorpusError(f"Cannot update knowledge catalog: {exc.errors()[0]['msg']}") from exc
 
@@ -225,7 +257,7 @@ def _publish_draft(
         try:
             os.link(staged_source, destination)
         except FileExistsError as exc:
-            raise CorpusError(f"Draft destination already exists: {metadata.file}") from exc
+            raise DraftConflict(f"Draft destination already exists: {metadata.file}") from exc
         try:
             # Publish the source first so readers never see an entry for a partial file.
             os.replace(staged_catalog, catalog_path)

@@ -116,16 +116,37 @@
   max-width: 50%;
 }
 
+.dialogCancel {
+  min-height: 42px;
+  padding: 8px 12px;
+  border-radius: 7px;
+}
+
+.dialogCancel:hover:not(:disabled) {
+  background: #edf3ff;
+}
+
 .deleteAction {
   color: #a33b48;
 }
 
-.deleteDialog {
+.uploadAction,
+.confirmDelete {
+  min-width: 0;
+}
+
+.deleteDialog,
+.uploadDialog {
   width: min(440px, calc(100vw - 32px));
   color: #243146;
 }
 
-.deleteDialog::backdrop {
+.uploadDialog {
+  width: min(530px, calc(100vw - 32px));
+}
+
+.deleteDialog::backdrop,
+.uploadDialog::backdrop {
   background: #18253666;
 }
 
@@ -138,13 +159,97 @@
 }
 
 .confirmDelete {
-  min-width: 0;
   border-color: #963542;
   background: #a33b48;
 }
 
 .confirmDelete:hover:not(:disabled) {
   background: #8e303d;
+}
+
+.uploadFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  min-width: 0;
+  margin: 0 0 20px;
+  padding: 0;
+  border: 0;
+}
+
+.uploadFields label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: #526783;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.fullWidth {
+  grid-column: 1 / -1;
+}
+
+.dropZone {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 18px 12px;
+  border: 1px dashed #b6c8e3;
+  border-radius: 10px;
+  background: #f8faff;
+  text-align: center;
+}
+
+.dropZone[data-dragging="true"] {
+  border-color: #2f64d6;
+  background: #edf3ff;
+}
+
+.sourceLabel,
+.fileSelection,
+.fileError {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.sourceLabel {
+  color: #526783;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.fileSelection {
+  max-width: 100%;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.chooseFile {
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid #c5d6ef;
+  border-radius: 7px;
+  background: #fff;
+  color: #275596;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.chooseFile:hover:not(:disabled) {
+  background: #edf3ff;
+}
+
+.fileError {
+  color: #a33b48;
+  font-size: 12px;
+}
+
+@media (max-width: 460px) {
+  .uploadFields {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .documentCount,

@@ -7,12 +7,17 @@ from uuid import UUID, uuid4
 from pydantic import Field, ValidationError, model_validator
 
 from ai_incident_investigator.knowledge.corpus import (
+    add_knowledge_draft_bytes,
     load_knowledge_metadata,
     lock_knowledge_directory,
 )
-from ai_incident_investigator.knowledge.documents import DocumentFormat, KnowledgeMetadata
+from ai_incident_investigator.knowledge.documents import (
+    DocumentFormat,
+    DocumentType,
+    KnowledgeMetadata,
+)
 from ai_incident_investigator.knowledge.loader import CorpusError
-from ai_incident_investigator.knowledge.models import Identifier, KnowledgeModel
+from ai_incident_investigator.knowledge.models import Identifier, KnowledgeModel, NonEmptyText
 
 MAX_FOLDERS = 100
 MAX_LIBRARY_BYTES = 64 * 1024
@@ -37,6 +42,15 @@ class Folder(CreateFolder):
 
 class SetDocumentFolder(KnowledgeModel):
     folder_id: UUID | None
+
+
+class DraftUpload(KnowledgeModel):
+    id: Identifier
+    title: NonEmptyText
+    document_type: DocumentType
+    service: Identifier
+    environment: Identifier
+    owner: NonEmptyText
 
 
 class LibraryDocument(SetDocumentFolder):
@@ -118,6 +132,23 @@ def list_library(root: Path) -> Library:
             _document(item, organization.assignments.get(item.id)) for item in documents
         ),
     )
+
+
+def upload_draft(
+    root: Path, fields: DraftUpload, source_format: DocumentFormat, source: bytes
+) -> LibraryDocument:
+    preview = add_knowledge_draft_bytes(
+        root,
+        source,
+        source_suffix=f".{source_format.value}",
+        document_id=fields.id,
+        title=fields.title,
+        document_type=fields.document_type,
+        service=fields.service,
+        environment=fields.environment,
+        owner=fields.owner,
+    )
+    return _document(preview.metadata, None)
 
 
 def create_folder(root: Path, request: CreateFolder) -> Folder:

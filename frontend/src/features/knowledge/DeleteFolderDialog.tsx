@@ -68,7 +68,7 @@ export function DeleteFolderDialog({ folder, onDismiss, onDeleted }: Props) {
         <button
           ref={cancel}
           type="button"
-          className={workspace.textButton}
+          className={`${workspace.textButton} ${styles.dialogCancel}`}
           disabled={pending}
           onClick={dismiss}
         >

@@ -1,11 +1,24 @@
-from pathlib import Path
-from typing import Annotated
+from collections.abc import Callable
+from pathlib import Path, PurePath
+from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.routing import APIRoute
+from pydantic import ValidationError
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile
+from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 
+from ai_incident_investigator.knowledge.corpus import DraftConflict
+from ai_incident_investigator.knowledge.documents import (
+    MAX_SOURCE_BYTES,
+    DocumentFormat,
+    ExtractionError,
+)
 from ai_incident_investigator.knowledge.library import (
     CreateFolder,
+    DraftUpload,
     Folder,
     Library,
     LibraryConflict,
@@ -16,6 +29,7 @@ from ai_incident_investigator.knowledge.library import (
     delete_folder,
     list_library,
     set_document_folder,
+    upload_draft,
 )
 from ai_incident_investigator.knowledge.loader import CorpusError
 from ai_incident_investigator.knowledge.models import Identifier
@@ -31,6 +45,62 @@ def get_library_root(settings: Annotated[Settings, Depends(get_settings)]) -> Pa
 
 
 LibraryRoot = Annotated[Path, Depends(get_library_root)]
+
+
+class DraftUploadRoute(APIRoute):
+    def __init__(self, path: str, endpoint: Callable[..., Any], **kwargs: Any) -> None:
+        super().__init__(path, endpoint, **kwargs)
+        self.app = RequestBodyLimitMiddleware(self.app, max_body_size=MAX_SOURCE_BYTES + 16 * 1024)
+
+
+async def add_draft(request: Request, root: LibraryRoot) -> LibraryDocument:
+    # Require a non-safelisted header so cross-origin HTML forms cannot submit uploads.
+    if request.headers.get("X-Requested-With") != "XMLHttpRequest":
+        raise HTTPException(status_code=403, detail="Upload requires X-Requested-With.")
+    content_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+    if content_type != "multipart/form-data":
+        raise HTTPException(status_code=415, detail="Upload must use multipart form data.")
+
+    async with request.form(max_files=1, max_fields=1, max_part_size=8 * 1024) as form:
+        file = form.get("file")
+        metadata = form.get("metadata")
+        if not isinstance(file, UploadFile) or not isinstance(metadata, str):
+            raise HTTPException(status_code=422, detail="A file and its metadata are required.")
+        try:
+            fields = DraftUpload.model_validate_json(metadata)
+        except ValidationError:
+            raise HTTPException(status_code=422, detail="Invalid draft metadata.") from None
+        try:
+            source_format = DocumentFormat(PurePath(file.filename or "").suffix.lower()[1:])
+        except ValueError:
+            raise HTTPException(
+                status_code=415, detail="Choose a Markdown, HTML, or PDF file."
+            ) from None
+        source = await file.read(MAX_SOURCE_BYTES + 1)
+
+    if len(source) > MAX_SOURCE_BYTES:
+        raise HTTPException(status_code=413, detail="The file exceeds the 10 MiB limit.")
+    if not source:
+        raise HTTPException(status_code=422, detail="The file is empty.")
+    try:
+        return await run_in_threadpool(upload_draft, root, fields, source_format, source)
+    except DraftConflict:
+        raise HTTPException(
+            status_code=409, detail="A document with this ID or path already exists."
+        ) from None
+    except ValidationError:
+        raise HTTPException(status_code=422, detail="Invalid draft metadata.") from None
+    except CorpusError as exc:
+        if isinstance(exc.__cause__, ExtractionError):
+            raise HTTPException(status_code=422, detail=str(exc.__cause__)) from None
+        if isinstance(exc.__cause__, ValidationError):
+            raise HTTPException(status_code=422, detail="Invalid draft content.") from None
+        raise HTTPException(status_code=503, detail="Could not save the knowledge draft.") from None
+
+
+router.add_api_route(
+    "/drafts", add_draft, methods=["POST"], status_code=201, route_class_override=DraftUploadRoute
+)
 
 
 @router.get("/library")
