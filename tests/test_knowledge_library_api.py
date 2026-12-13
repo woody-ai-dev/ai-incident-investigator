@@ -313,3 +313,131 @@ def test_preview_paginates_only_the_selected_source(app: FastAPI, library_root: 
     assert client.get("/knowledge/documents/unknown/preview").status_code == 404
     assert client.get("/knowledge/documents/missing-source/preview").status_code == 503
     assert catalog.read_bytes() == before
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Draft approval uses POSIX filesystem locking")
+def test_approves_the_previewed_draft_and_preserves_its_folder(
+    app: FastAPI, library_root: Path
+) -> None:
+    client = TestClient(app)
+    directory = library_root / "knowledge"
+    catalog = directory / "catalog.json"
+    original = json.loads(catalog.read_bytes())
+    original["documents"][0]["applicability"] = []
+    catalog.write_text(json.dumps(original), encoding="utf-8")
+    source = directory / "deployment-notes.md"
+    source_bytes = b"# Deployment notes\n\nInspect the deployment record.\n"
+    source.write_bytes(source_bytes)
+    document_url = "/knowledge/documents/deployment-notes"
+    folder = client.post("/knowledge/folders", json={"name": "Operations"}).json()
+    assert client.put(f"{document_url}/folder", json={"folder_id": folder["id"]}).is_success
+    assignments = (directory / "folders.json").read_bytes()
+
+    preview = client.get(f"{document_url}/preview").json()
+    review = preview["review"]
+    assert preview["reviewed_by"] is None
+    assert review["applicability"] == []
+    assert review["owner"] == "ops"
+    assert review["service"] == "order-service"
+    assert review["environment"] == "local"
+
+    url = f"{document_url}/approval"
+    fields = {"review_fingerprint": review["fingerprint"], "reviewed_by": " Alex "}
+    assert client.post(url, json=fields).status_code == 403
+    assert (
+        client.post(url, json={**fields, "reviewed_by": " "}, headers=UPLOAD_HEADERS).status_code
+        == 422
+    )
+    assert client.post(url, json=fields, headers=UPLOAD_HEADERS).json() == {
+        "id": "deployment-notes",
+        "title": "Deployment notes",
+        "status": "approved",
+        "reviewed_by": "Alex",
+    }
+    document = json.loads(catalog.read_bytes())["documents"][0]
+    assert document == {
+        **original["documents"][0],
+        "status": "approved",
+        "reviewed_by": "Alex",
+        "source_review": {
+            "source_sha256": sha256(source_bytes).hexdigest(),
+            "fingerprint": document["source_review"]["fingerprint"],
+        },
+    }
+    assert (directory / "folders.json").read_bytes() == assignments
+    assert source.read_bytes() == source_bytes
+    approved = client.get(f"{document_url}/preview").json()
+    assert approved["review"] is None
+    assert approved["status"] == "approved"
+    assert approved["reviewed_by"] == "Alex"
+    assert client.post(url, json=fields, headers=UPLOAD_HEADERS).status_code == 409
+    listing = client.get("/knowledge/library").json()["documents"]
+    assert [(item["status"], item["folder_id"]) for item in listing] == [("approved", folder["id"])]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Draft approval uses POSIX filesystem locking")
+@pytest.mark.parametrize("changed", ["source", "metadata"])
+def test_changed_draft_requires_a_new_preview(
+    app: FastAPI, library_root: Path, changed: str
+) -> None:
+    client = TestClient(app)
+    directory = library_root / "knowledge"
+    catalog = directory / "catalog.json"
+    source = directory / "deployment-notes.md"
+    source.write_text("# Deployment notes", encoding="utf-8")
+    url = "/knowledge/documents/deployment-notes"
+    prior = client.get(f"{url}/preview").json()["review"]["fingerprint"]
+
+    if changed == "source":
+        source.write_text("# Updated deployment notes", encoding="utf-8")
+    else:
+        contents = json.loads(catalog.read_bytes())
+        contents["documents"][0]["owner"] = "maintainer"
+        catalog.write_text(json.dumps(contents), encoding="utf-8")
+
+    original = catalog.read_bytes()
+    response = client.get(f"{url}/preview", params={"page": 2, "review_fingerprint": prior})
+    assert response.status_code == 409
+    response = client.post(
+        f"{url}/approval",
+        json={"review_fingerprint": prior, "reviewed_by": "Alex"},
+        headers=UPLOAD_HEADERS,
+    )
+    assert response.status_code == 409
+    assert catalog.read_bytes() == original
+    current = client.get(f"{url}/preview").json()["review"]["fingerprint"]
+    assert current != prior
+    assert client.get(
+        f"{url}/preview", params={"page": 2, "review_fingerprint": current}
+    ).is_success
+
+
+def test_imported_draft_has_a_preview_without_catalog_approval(
+    app: FastAPI, library_root: Path
+) -> None:
+    catalog = library_root / "knowledge/catalog.json"
+    entries = json.loads(catalog.read_bytes())
+    entries["include_runbooks"] = True
+    catalog.write_text(json.dumps(entries), encoding="utf-8")
+    runbooks = library_root / "runbooks"
+    runbooks.mkdir()
+    entry = {
+        **entries["documents"][0],
+        "id": "imported-draft",
+        "file": "imported-draft.md",
+    }
+    del entry["document_type"]
+    (runbooks / "catalog.json").write_text(
+        json.dumps({"schema_version": 1, "documents": [entry]}), encoding="utf-8"
+    )
+    (runbooks / "imported-draft.md").write_text("# Imported draft", encoding="utf-8")
+    client = TestClient(app)
+    response = client.get("/knowledge/documents/imported-draft/preview")
+    assert response.status_code == 200
+    assert response.json()["review"] is None
+    response = client.post(
+        "/knowledge/documents/imported-draft/approval",
+        json={"review_fingerprint": "a" * 64, "reviewed_by": "Alex"},
+        headers=UPLOAD_HEADERS,
+    )
+    assert response.status_code == 404

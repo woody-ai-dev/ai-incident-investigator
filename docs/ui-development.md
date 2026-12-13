@@ -139,13 +139,16 @@ Use Preview on a document to inspect the chunks prepared with the standard
 chunking policy. The viewer shows up to 12 chunks per page, the original source
 SHA-256 and the available line, page, or HTML element references. Each request
 prepares only the selected source. HTML and PDF previews use the ingestion extra.
-Approval and indexing remain deliberate CLI steps.
+To approve a draft from the main knowledge catalog, review the extracted text
+and its applicability, enter your name, and choose Approve draft. If the file
+or metadata changes during review, reload the preview before approving. The
+recorded name is a local declaration. Indexing is a separate CLI step.
 
 The backend stores folder names and assignments in `knowledge/folders.json`
 under `KNOWLEDGE_ROOT`. The catalog and original sources retain their paths
 and contents. Folder changes require no review or index rebuild. The API reads
 catalog metadata without extracting sources or contacting Qdrant or OpenAI.
-Approval and index status are available through the
+Approval and index status are also available through the
 [knowledge CLIs](knowledge.md). The default Compose demo leaves the library
 unconfigured. Enable it on the local backend with a writable knowledge directory.
 

@@ -7,6 +7,7 @@ import {
   type Library,
   type LibraryDocument,
 } from "../../api/knowledge";
+import type { DraftApproval } from "../../api/knowledgePreview";
 import { SelectField } from "../../components/SelectField";
 import controls from "../../components/FormControls.module.css";
 import workspace from "../../components/Workspace.module.css";
@@ -142,6 +143,18 @@ function LibraryContents({
     setSelection(document.folder_id ?? "unfiled");
     setMessage(`Uploaded ${document.title} as a draft.`);
     setError(placementIssue);
+  }
+
+  function handleApproved(approval: DraftApproval) {
+    updateLibrary((current) => ({
+      ...current,
+      documents: current.documents.map((document) =>
+        document.id === approval.id ? { ...document, status: approval.status } : document,
+      ),
+    }));
+    setPreviewDocument(null);
+    setMessage(`Approved ${approval.title}.`);
+    setError("");
   }
 
   return (
@@ -305,7 +318,11 @@ function LibraryContents({
         <Suspense fallback={<p role="status">Loading preview…</p>}>
           <DocumentPreviewDialog
             document={previewDocument}
-            onDismiss={() => setPreviewDocument(null)}
+            onDismiss={(refreshLibrary) => {
+              setPreviewDocument(null);
+              if (refreshLibrary) refresh();
+            }}
+            onApproved={handleApproved}
           />
         </Suspense>
       )}

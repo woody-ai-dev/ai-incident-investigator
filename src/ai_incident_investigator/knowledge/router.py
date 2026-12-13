@@ -1,6 +1,6 @@
 from collections.abc import Callable
 from pathlib import Path, PurePath
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -10,11 +10,17 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 
-from ai_incident_investigator.knowledge.corpus import DraftConflict, KnowledgeDocumentNotFound
+from ai_incident_investigator.knowledge.corpus import (
+    DraftConflict,
+    DraftReviewConflict,
+    KnowledgeDocumentNotFound,
+    approve_knowledge_draft,
+)
 from ai_incident_investigator.knowledge.documents import (
     MAX_SOURCE_BYTES,
     DocumentFormat,
     ExtractionError,
+    Sha256,
 )
 from ai_incident_investigator.knowledge.library import (
     CreateFolder,
@@ -32,7 +38,7 @@ from ai_incident_investigator.knowledge.library import (
     upload_draft,
 )
 from ai_incident_investigator.knowledge.loader import CorpusError
-from ai_incident_investigator.knowledge.models import Identifier
+from ai_incident_investigator.knowledge.models import Identifier, KnowledgeModel, NonEmptyText
 from ai_incident_investigator.knowledge.preview import DocumentPreview, preview_document
 from ai_incident_investigator.knowledge.retrieval_chunks import ChunkingError
 from ai_incident_investigator.settings import Settings, get_settings
@@ -47,6 +53,19 @@ def get_library_root(settings: Annotated[Settings, Depends(get_settings)]) -> Pa
 
 
 LibraryRoot = Annotated[Path, Depends(get_library_root)]
+REVIEW_CHANGED = "The draft changed or was already approved. Reload the preview."
+
+
+class ApproveDraft(KnowledgeModel):
+    review_fingerprint: Sha256
+    reviewed_by: NonEmptyText
+
+
+class DraftApproval(KnowledgeModel):
+    id: Identifier
+    title: NonEmptyText
+    status: Literal["approved"] = "approved"
+    reviewed_by: NonEmptyText
 
 
 class DraftUploadRoute(APIRoute):
@@ -119,11 +138,16 @@ def read_document_preview(
     root: LibraryRoot,
     response: Response,
     page: Annotated[int, Query(ge=1)] = 1,
+    review_fingerprint: Sha256 | None = None,
 ) -> DocumentPreview:
     try:
-        preview = preview_document(root, document_id, page=page)
+        preview = preview_document(
+            root, document_id, page=page, expected_fingerprint=review_fingerprint
+        )
     except KnowledgeDocumentNotFound:
         raise HTTPException(status_code=404, detail="Document not found.") from None
+    except DraftReviewConflict:
+        raise HTTPException(status_code=409, detail=REVIEW_CHANGED) from None
     except ChunkingError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     except CorpusError as exc:
@@ -134,6 +158,31 @@ def read_document_preview(
         ) from None
     response.headers["Cache-Control"] = "no-store"
     return preview
+
+
+@router.post("/documents/{document_id}/approval")
+def approve_draft(
+    request: Request, document_id: Identifier, review: ApproveDraft, root: LibraryRoot
+) -> DraftApproval:
+    # Apply the same cross-origin request guard as draft upload.
+    if request.headers.get("X-Requested-With") != "XMLHttpRequest":
+        raise HTTPException(status_code=403, detail="Approval requires X-Requested-With.")
+    try:
+        approved = approve_knowledge_draft(
+            root,
+            document_id,
+            expected_fingerprint=review.review_fingerprint,
+            reviewed_by=review.reviewed_by,
+        )
+    except KnowledgeDocumentNotFound:
+        raise HTTPException(
+            status_code=404, detail="Draft not found in the knowledge catalog."
+        ) from None
+    except DraftReviewConflict:
+        raise HTTPException(status_code=409, detail=REVIEW_CHANGED) from None
+    except CorpusError:
+        raise HTTPException(status_code=503, detail="Could not approve the draft.") from None
+    return DraftApproval(id=approved.id, title=approved.title, reviewed_by=review.reviewed_by)
 
 
 @router.post("/folders", status_code=201)
