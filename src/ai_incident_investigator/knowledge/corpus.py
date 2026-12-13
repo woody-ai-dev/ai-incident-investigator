@@ -33,6 +33,10 @@ class DraftConflict(CorpusError):
     """A draft's ID or destination already exists."""
 
 
+class DraftReviewConflict(CorpusError):
+    """The reviewed draft has changed or already been approved."""
+
+
 class KnowledgeDocumentNotFound(CorpusError):
     """The requested document is absent from the combined catalog."""
 
@@ -95,19 +99,19 @@ def _combined_catalog(root: Path, catalog: KnowledgeCatalog) -> KnowledgeCatalog
     )
 
 
-def load_knowledge_metadata(root: Path) -> tuple[KnowledgeMetadata, ...]:
-    """Read the combined catalogs without opening or extracting document sources."""
-    root = root.resolve()
+def _read_catalogs(root: Path) -> tuple[KnowledgeCatalog, KnowledgeCatalog]:
     try:
-        catalog = _combined_catalog(
-            root,
-            KnowledgeCatalog.model_validate_json(
-                _read_bytes(_local_file(root, CATALOG_PATH), limit=MAX_CATALOG_BYTES)
-            ),
+        catalog = KnowledgeCatalog.model_validate_json(
+            _read_bytes(_local_file(root, CATALOG_PATH), limit=MAX_CATALOG_BYTES)
         )
+        return catalog, _combined_catalog(root, catalog)
     except ValidationError as exc:
         raise CorpusError(f"Invalid knowledge catalog: {exc.errors()[0]['msg']}") from exc
 
+
+def load_knowledge_metadata(root: Path) -> tuple[KnowledgeMetadata, ...]:
+    """Read the combined catalogs without opening or extracting document sources."""
+    _, catalog = _read_catalogs(root.resolve())
     return tuple(sorted(catalog.documents, key=lambda document: document.id))
 
 
@@ -282,17 +286,21 @@ def _require_document(
 def _require_draft(documents: tuple[KnowledgeMetadata, ...], document_id: str) -> KnowledgeMetadata:
     metadata = _require_document(documents, document_id)
     if metadata.status != "draft":
-        raise CorpusError(f"Knowledge document is not a draft: {document_id}")
+        raise DraftReviewConflict(f"Knowledge document is not a draft: {document_id}")
     return metadata
 
 
-def load_knowledge_document(root: Path, document_id: str) -> KnowledgeDocument:
-    """Extract one catalogued document without opening other sources."""
+def load_knowledge_document_for_preview(
+    root: Path, document_id: str
+) -> tuple[KnowledgeDocument, bool]:
+    """Extract one document and indicate whether its draft can be approved here."""
     root = root.resolve()
-    metadata = _require_document(load_knowledge_metadata(root), document_id)
-    return _extract_document(
+    general, combined = _read_catalogs(root)
+    metadata = _require_document(combined.documents, document_id)
+    document = _extract_document(
         LocalDocumentExtractor(), metadata, _read_document_source(root, metadata)
     )
+    return document, metadata.status == "draft" and metadata in general.documents
 
 
 def load_knowledge_draft(root: Path, document_id: str) -> KnowledgeDocument:
@@ -325,7 +333,9 @@ def approve_knowledge_draft(
         draft = _require_draft(catalog.documents, document_id)
         source_sha256 = sha256(_read_document_source(root, draft)).hexdigest()
         if draft.review_fingerprint(source_sha256) != expected_fingerprint:
-            raise CorpusError(f"Draft preview no longer matches {document_id}; prepare it again")
+            raise DraftReviewConflict(
+                f"Draft preview no longer matches {document_id}; prepare it again"
+            )
 
         approved = KnowledgeMetadata.model_validate(
             {**draft.model_dump(), "status": "approved", "reviewed_by": reviewed_by}

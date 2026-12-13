@@ -410,6 +410,8 @@ test("opens a document preview on demand and displays page references as text", 
         status: entry.status,
         version: entry.version,
         source_sha256: "a".repeat(64),
+        reviewed_by: null,
+        review: null,
         notes: [],
         page: previewPage,
         page_count: 2,
@@ -452,4 +454,120 @@ test("opens a document preview on demand and displays page references as text", 
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(trigger).toBeFocused();
+});
+
+test("reloads a changed draft before approving it in the selected folder", async ({ page }) => {
+  const folder = { id: "00000000-0000-4000-8000-000000000001", name: "Operations" };
+  const entry = {
+    id: "deployment-notes",
+    title: "Deployment notes",
+    format: "md",
+    version: 2,
+    service: "order-service",
+    environment: "local",
+    status: "draft",
+    folder_id: folder.id,
+  };
+  const review = {
+    fingerprint: "a".repeat(64),
+    document_type: "deployment",
+    owner: "ops",
+    service: entry.service,
+    environment: entry.environment,
+    applicability: [],
+    instruction_conditions: null,
+  };
+  let approved = false;
+  const approvals: string[] = [];
+  const visits: (string | null)[] = [];
+  await page.route("**/api/knowledge/library", (route) =>
+    route.fulfill({
+      json: {
+        folders: [folder],
+        documents: [{ ...entry, status: approved ? "approved" : "draft" }],
+      },
+    }),
+  );
+  await page.route(/\/api\/knowledge\/documents\/deployment-notes\/preview\?/, async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const page = Number(query.get("page"));
+    visits.push(query.get("review_fingerprint"));
+    await route.fulfill({
+      json: {
+        id: entry.id,
+        title: entry.title,
+        format: entry.format,
+        version: entry.version,
+        status: approved ? "approved" : "draft",
+        source_sha256: "b".repeat(64),
+        reviewed_by: approved ? "Alex" : null,
+        review: approved ? null : review,
+        page,
+        page_count: 2,
+        chunk_count: 13,
+        notes: [],
+        chunks: [
+          {
+            ordinal: page === 1 ? 0 : 12,
+            section: "Deployment",
+            content: approvals.length
+              ? "Review updated deployment notes."
+              : "Review the deployment.",
+            location: { kind: "markdown", start_line: 1, end_line: 1 },
+          },
+        ],
+      },
+    });
+  });
+  const conflict = "The draft changed or was already approved. Reload the preview.";
+  await page.route("**/api/knowledge/documents/deployment-notes/approval", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-requested-with"]).toBe("XMLHttpRequest");
+    expect(route.request().postDataJSON()).toEqual({
+      review_fingerprint: review.fingerprint,
+      reviewed_by: "Alex",
+    });
+    approvals.push(review.fingerprint);
+    if (approvals.length === 1) {
+      review.fingerprint = "c".repeat(64);
+      await route.fulfill({ status: 409, json: { detail: conflict } });
+      return;
+    }
+    approved = true;
+    await route.fulfill({
+      json: { id: entry.id, title: entry.title, status: "approved", reviewed_by: "Alex" },
+    });
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/knowledge");
+  const folderView = page.getByRole("button", { name: folder.name, exact: true });
+  await folderView.click();
+  const trigger = page.getByRole("button", { name: "Preview Deployment notes" });
+  await trigger.click();
+  const dialog = page.getByRole("dialog", { name: entry.title });
+  const approve = dialog.getByRole("button", { name: "Approve draft" });
+  await expect(dialog.getByText("Reference only")).toBeVisible();
+  await expect(approve).toBeDisabled();
+  await dialog.getByRole("button", { name: "Next" }).click();
+  await expect(dialog.getByText(/Page 2 of 2/)).toBeVisible();
+  await dialog.getByLabel("Reviewer name").fill(" Alex ");
+  await approve.click();
+  await expect(dialog.getByRole("alert")).toHaveText(conflict);
+  await expect(approve).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Reload preview" }).click();
+  await expect(dialog.getByText("Review updated deployment notes.")).toBeVisible();
+  await expect(dialog.getByText(/Page 1 of 2/)).toBeVisible();
+  await approve.click();
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await expect(folderView).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("Approved", { exact: true })).toBeVisible();
+  await expect(page.getByRole("status")).toHaveText("Approved Deployment notes.");
+  expect(visits).toEqual([null, "a".repeat(64), null]);
+  expect(approvals).toEqual(["a".repeat(64), "c".repeat(64)]);
+
+  await trigger.click();
+  await expect(dialog.getByText("Reviewed by Alex")).toBeVisible();
+  await expect(approve).toHaveCount(0);
 });
