@@ -1,6 +1,7 @@
 import json
 import os
 import sys
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -268,3 +269,47 @@ def test_upload_accepts_existing_html_and_pdf_fixtures(
     )
     assert response.status_code == 201
     assert (library_root / f"knowledge/incident-review{fixture.suffix}").read_bytes() == content
+    preview = TestClient(app).get("/knowledge/documents/incident-review/preview")
+    assert preview.status_code == 200
+    payload = preview.json()
+    assert payload["source_sha256"] == sha256(content).hexdigest()
+    location = payload["chunks"][0]["location"]
+    assert location["kind"] == "docling"
+    assert bool(location["pages"]) == (fixture.suffix == ".pdf")
+
+
+def test_preview_paginates_only_the_selected_source(app: FastAPI, library_root: Path) -> None:
+    directory = library_root / "knowledge"
+    catalog = directory / "catalog.json"
+    data = json.loads(catalog.read_bytes())
+    data["documents"].append(
+        {**data["documents"][0], "id": "missing-source", "file": "knowledge/missing.md"}
+    )
+    catalog.write_text(json.dumps(data), encoding="utf-8")
+    before = catalog.read_bytes()
+    content = "".join(f"## Section {number}\n\nReview logs.\n\n" for number in range(1, 15))
+    (directory / "deployment-notes.md").write_text(content, encoding="utf-8")
+    client = TestClient(app)
+    url = "/knowledge/documents/deployment-notes/preview"
+    response = client.get(url)
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    first = response.json()
+    assert first["source_sha256"] == sha256(content.encode()).hexdigest()
+    assert first["version"] == 2
+    assert first["status"] == "draft"
+    assert first["page"] == 1
+    assert first["page_count"] == 2
+    assert first["chunk_count"] == 14
+    assert len(first["chunks"]) == 12
+    assert first["chunks"][0]["location"]["start_line"] == 1
+    assert "Review logs." in first["chunks"][0]["content"]
+
+    last = client.get(url, params={"page": 2}).json()
+    assert [chunk["ordinal"] for chunk in last["chunks"]] == [12, 13]
+    assert last["chunks"][-1]["section"] == "Section 14"
+    assert client.get(url, params={"page": 99}).json() == last
+    assert client.get(url, params={"page": 0}).status_code == 422
+    assert client.get("/knowledge/documents/unknown/preview").status_code == 404
+    assert client.get("/knowledge/documents/missing-source/preview").status_code == 503
+    assert catalog.read_bytes() == before

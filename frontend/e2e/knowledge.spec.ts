@@ -373,3 +373,83 @@ test("keeps the upload form open when the system file picker is canceled", async
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
 });
+
+test("opens a document preview on demand and displays page references as text", async ({
+  page,
+}) => {
+  const entry = {
+    id: "deployment-notes",
+    title: "Deployment notes",
+    format: "md",
+    version: 2,
+    service: "order-service",
+    environment: "local",
+    status: "draft",
+    folder_id: null,
+  };
+  await page.route("**/api/knowledge/library", (route) =>
+    route.fulfill({ json: { folders: [], documents: [entry] } }),
+  );
+  const requests: number[] = [];
+  const untrustedText = "<img src=x onerror=alert(1)>";
+  await page.route(/\/api\/knowledge\/documents\/deployment-notes\/preview\?/, async (route) => {
+    const previewPage = Number(new URL(route.request().url()).searchParams.get("page"));
+    requests.push(previewPage);
+    if (requests.length === 1) {
+      await route.fulfill({
+        status: 503,
+        json: { detail: "The document source could not be prepared." },
+      });
+      return;
+    }
+    await route.fulfill({
+      json: {
+        id: entry.id,
+        title: entry.title,
+        format: entry.format,
+        status: entry.status,
+        version: entry.version,
+        source_sha256: "a".repeat(64),
+        notes: [],
+        page: previewPage,
+        page_count: 2,
+        chunk_count: 13,
+        chunks: [
+          {
+            ordinal: previewPage === 1 ? 0 : 12,
+            section: previewPage === 1 ? "Introduction" : "Next steps",
+            content: previewPage === 1 ? untrustedText : "Inspect the deployment record.",
+            location: {
+              kind: "markdown",
+              start_line: previewPage === 1 ? 1 : 50,
+              end_line: previewPage === 1 ? 3 : 50,
+            },
+          },
+        ],
+      },
+    });
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/knowledge");
+  const trigger = page.getByRole("button", { name: "Preview Deployment notes" });
+  await expect(trigger).toBeVisible();
+  expect(requests).toEqual([]);
+  await trigger.click();
+  const dialog = page.getByRole("dialog", { name: entry.title });
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await dialog.getByRole("button", { name: "Try again" }).click();
+  await expect(dialog.getByText("Lines 1–3")).toBeVisible();
+  await expect(dialog.locator("pre")).toHaveText(untrustedText);
+  await expect(dialog.locator("img")).toHaveCount(0);
+  await expect(dialog.getByText("Page 1 of 2 · 13 chunks")).toBeVisible();
+  const next = dialog.getByRole("button", { name: "Next" });
+  await next.click();
+  await expect(dialog.getByText("Line 50")).toBeVisible();
+  await expect(dialog.getByText("Page 2 of 2 · 13 chunks")).toBeVisible();
+  await expect(next).toBeDisabled();
+  expect(requests).toEqual([1, 1, 2]);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+});

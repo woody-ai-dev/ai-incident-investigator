@@ -1,13 +1,14 @@
-import { useEffect, useRef } from "react";
+import { lazy, Suspense, useEffect, useRef } from "react";
 import { BrowserRouter, Link, NavLink, Route, Routes, useLocation } from "react-router";
 import { Logo } from "./components/Logo";
 import { ResizableSidebar } from "./components/ResizableSidebar";
 import { InvestigationWorkspace } from "./features/investigations/InvestigationWorkspace";
 import { InvestigationHistory } from "./features/history/InvestigationHistory";
 import { SavedInvestigation } from "./features/history/SavedInvestigation";
-import { KnowledgeLibrary } from "./features/knowledge/KnowledgeLibrary";
 import { UsageDashboard } from "./features/usage/UsageDashboard";
 import styles from "./App.module.css";
+
+const KnowledgeLibrary = lazy(() => import("./features/knowledge/KnowledgeLibrary"));
 
 function WorkspaceRoutes() {
   const location = useLocation();
@@ -75,7 +76,14 @@ function WorkspaceRoutes() {
           <Route path="/investigations" element={<InvestigationHistory />} />
           <Route path="/investigations/:id" element={<SavedInvestigation />} />
           <Route path="/usage" element={<UsageDashboard />} />
-          <Route path="/knowledge" element={<KnowledgeLibrary />} />
+          <Route
+            path="/knowledge"
+            element={
+              <Suspense fallback={<p role="status">Loading knowledge library…</p>}>
+                <KnowledgeLibrary />
+              </Suspense>
+            }
+          />
           <Route
             path="*"
             element={

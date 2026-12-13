@@ -133,14 +133,19 @@ to enable HTML and PDF extraction.
 
 The upload saves the original bytes as a reference-only draft. Folder placement
 is a separate step, so an unavailable destination does not require re-uploading
-the source. Refresh the library to check its final location. Preview, approval
-and indexing remain deliberate CLI steps.
+the source. Refresh the library to check its final location.
+
+Use Preview on a document to inspect the chunks prepared with the standard
+chunking policy. The viewer shows up to 12 chunks per page, the original source
+SHA-256 and the available line, page, or HTML element references. Each request
+prepares only the selected source. HTML and PDF previews use the ingestion extra.
+Approval and indexing remain deliberate CLI steps.
 
 The backend stores folder names and assignments in `knowledge/folders.json`
 under `KNOWLEDGE_ROOT`. The catalog and original sources retain their paths
 and contents. Folder changes require no review or index rebuild. The API reads
 catalog metadata without extracting sources or contacting Qdrant or OpenAI.
-Preview, approval and index status are available through the
+Approval and index status are available through the
 [knowledge CLIs](knowledge.md). The default Compose demo leaves the library
 unconfigured. Enable it on the local backend with a writable knowledge directory.
 

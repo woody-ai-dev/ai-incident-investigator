@@ -3,14 +3,14 @@ from pathlib import Path, PurePath
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.routing import APIRoute
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 
-from ai_incident_investigator.knowledge.corpus import DraftConflict
+from ai_incident_investigator.knowledge.corpus import DraftConflict, KnowledgeDocumentNotFound
 from ai_incident_investigator.knowledge.documents import (
     MAX_SOURCE_BYTES,
     DocumentFormat,
@@ -33,6 +33,8 @@ from ai_incident_investigator.knowledge.library import (
 )
 from ai_incident_investigator.knowledge.loader import CorpusError
 from ai_incident_investigator.knowledge.models import Identifier
+from ai_incident_investigator.knowledge.preview import DocumentPreview, preview_document
+from ai_incident_investigator.knowledge.retrieval_chunks import ChunkingError
 from ai_incident_investigator.settings import Settings, get_settings
 
 router = APIRouter(prefix="/knowledge", tags=["knowledge"])
@@ -109,6 +111,29 @@ def read_library(root: LibraryRoot) -> Library:
         return list_library(root)
     except CorpusError:
         raise HTTPException(status_code=503, detail="Knowledge library is unavailable.") from None
+
+
+@router.get("/documents/{document_id}/preview")
+def read_document_preview(
+    document_id: Identifier,
+    root: LibraryRoot,
+    response: Response,
+    page: Annotated[int, Query(ge=1)] = 1,
+) -> DocumentPreview:
+    try:
+        preview = preview_document(root, document_id, page=page)
+    except KnowledgeDocumentNotFound:
+        raise HTTPException(status_code=404, detail="Document not found.") from None
+    except ChunkingError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    except CorpusError as exc:
+        if isinstance(exc.__cause__, ExtractionError):
+            raise HTTPException(status_code=422, detail=str(exc.__cause__)) from None
+        raise HTTPException(
+            status_code=503, detail="The document source could not be prepared."
+        ) from None
+    response.headers["Cache-Control"] = "no-store"
+    return preview
 
 
 @router.post("/folders", status_code=201)
