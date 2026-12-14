@@ -35,8 +35,11 @@ class SearchHit(KnowledgeModel):
     score: float = Field(allow_inf_nan=False)
 
 
+CollectionState = Literal["missing", "incompatible", "incomplete", "ready"]
+
+
 class IndexStatus(KnowledgeModel):
-    status: Literal["missing", "incompatible", "incomplete", "ready"]
+    status: CollectionState
     indexed_point_count: int | None = None
 
 

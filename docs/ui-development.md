@@ -144,10 +144,20 @@ and its applicability, enter your name, and choose Approve draft. If the file
 or metadata changes during review, reload the preview before approving. The
 recorded name is a local declaration. Indexing is a separate CLI step.
 
+Choose **Index status** to check the current approved index across all folders.
+The dialog shows the number of approved documents, expected chunks and indexed
+points when available. Choose **Check again** after a catalog change or an index
+build. The check uses the default chunking policy and needs no OpenAI key.
+Start the backend with the retrieval extra and use the same Qdrant service as the
+index command. The backend reads `QDRANT_URL` (defaults to
+`http://127.0.0.1:6333`) and `QDRANT_API_KEY` from its environment. A connection
+failure appears separately from a missing collection. An empty approved corpus
+can be checked without Qdrant or the retrieval extra.
+
 The backend stores folder names and assignments in `knowledge/folders.json`
 under `KNOWLEDGE_ROOT`. The catalog and original sources retain their paths
-and contents. Folder changes require no review or index rebuild. The API reads
-catalog metadata without extracting sources or contacting Qdrant or OpenAI.
+and contents. Folder changes require no review or index rebuild. Loading the
+library list reads only catalog metadata. The index check runs on demand.
 Approval and index status are also available through the
 [knowledge CLIs](knowledge.md). The default Compose demo leaves the library
 unconfigured. Enable it on the local backend with a writable knowledge directory.

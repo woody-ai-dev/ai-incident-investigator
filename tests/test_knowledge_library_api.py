@@ -1,13 +1,16 @@
 import json
 import os
 import sys
+from collections.abc import Sequence
 from hashlib import sha256
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from ai_incident_investigator.knowledge import router as knowledge_router
 from ai_incident_investigator.knowledge.documents import MAX_SOURCE_BYTES
 
 
@@ -68,6 +71,119 @@ def test_disabled_knowledge_library_returns_service_unavailable(
 ) -> None:
     monkeypatch.delenv("KNOWLEDGE_ROOT", raising=False)
     assert TestClient(app).get("/knowledge/library").status_code == 503
+
+
+def test_index_status_with_only_drafts_skips_extraction_and_qdrant(
+    app: FastAPI, library_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def forbidden() -> NoReturn:
+        raise AssertionError("An empty approved index must not connect to Qdrant")
+
+    monkeypatch.setattr(knowledge_router, "connect_for_library_index_status", forbidden)
+    response = TestClient(app).get("/knowledge/index-status")
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.json() == {
+        "schema_version": 1,
+        "mode": "approved",
+        "status": "empty",
+        "collection": None,
+        "chunk_count": 0,
+        "indexed_point_count": None,
+        "documents": [],
+    }
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Draft approval uses POSIX filesystem locking")
+def test_index_status_tracks_the_current_approved_collection(
+    app: FastAPI, library_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    qdrant_client = pytest.importorskip("qdrant_client")
+    from qdrant_client.http.exceptions import ResponseHandlingException
+
+    from ai_incident_investigator.knowledge.corpus import load_knowledge_corpus
+    from ai_incident_investigator.knowledge.embeddings import OpenAIEmbedder
+    from ai_incident_investigator.knowledge.retrieval_chunks import prepare_corpus_chunks
+    from ai_incident_investigator.knowledge.vector_index import QdrantKnowledgeIndex
+
+    class FixtureEmbedder:
+        spec = OpenAIEmbedder.spec
+
+        def embed(self, texts: Sequence[str]) -> list[list[float]]:
+            return [[1.0, *([0.0] * (self.spec.dimensions - 1))] for _ in texts]
+
+    def forbidden(*args: object, **kwargs: object) -> NoReturn:
+        raise AssertionError("The index status check must not embed documents")
+
+    def unavailable(**kwargs: object) -> NoReturn:
+        raise ResponseHandlingException(OSError("fixture-only diagnostic"))
+
+    directory = library_root / "knowledge"
+    catalog = directory / "catalog.json"
+    contents = json.loads(catalog.read_bytes())
+    contents["documents"].append(
+        {
+            **contents["documents"][0],
+            "id": "approved-notes",
+            "file": "knowledge/approved-notes.md",
+            "status": "approved",
+            "reviewed_by": "Reviewer",
+        }
+    )
+    catalog.write_text(json.dumps(contents), encoding="utf-8")
+    (directory / "approved-notes.md").write_text("# Approved notes", encoding="utf-8")
+    client = TestClient(app)
+    url = "/knowledge/index-status"
+
+    connection = qdrant_client.QdrantClient(":memory:")
+    try:
+        index = QdrantKnowledgeIndex(connection, FixtureEmbedder())
+        chunks = prepare_corpus_chunks(load_knowledge_corpus(library_root))
+        preview = index.build(chunks, include_drafts=True)
+        with monkeypatch.context() as patch:
+            patch.setattr(OpenAIEmbedder, "__init__", forbidden)
+            patch.setattr(connection, "close", lambda: None)
+            patch.setattr(qdrant_client, "QdrantClient", lambda **kwargs: connection)
+
+            missing = client.get(url).json()
+            assert missing["status"] == "missing"
+            assert missing["collection"] == index.collection_name(chunks)
+            assert not connection.collection_exists(missing["collection"])
+            assert missing["collection"] != preview
+            assert [document["id"] for document in missing["documents"]] == ["approved-notes"]
+
+            collection = index.build(chunks)
+            ready = client.get(url).json()
+            assert ready["status"] == "ready"
+            assert ready["indexed_point_count"] == ready["chunk_count"] == len(chunks)
+
+            (directory / "deployment-notes.md").write_text("# Deployment notes", encoding="utf-8")
+            assert client.get(url).json() == ready
+            draft_url = "/knowledge/documents/deployment-notes"
+            review = client.get(f"{draft_url}/preview").json()["review"]
+            approval = client.post(
+                f"{draft_url}/approval",
+                json={"review_fingerprint": review["fingerprint"], "reviewed_by": "Reviewer"},
+                headers=UPLOAD_HEADERS,
+            )
+            assert approval.status_code == 200
+            changed = client.get(url).json()
+            assert changed["status"] == "missing"
+            assert changed["collection"] != collection
+            assert [document["id"] for document in changed["documents"]] == [
+                "approved-notes",
+                "deployment-notes",
+            ]
+            assert connection.collection_exists(collection)
+
+            patch.setattr(qdrant_client, "QdrantClient", unavailable)
+            response = client.get(url)
+            assert response.status_code == 503
+            assert response.json()["detail"] == (
+                "Could not check the index. Check the Qdrant service and credentials."
+            )
+    finally:
+        connection.close()
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Folder writes use POSIX filesystem locking")
