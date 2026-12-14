@@ -22,6 +22,12 @@ from ai_incident_investigator.knowledge.documents import (
     ExtractionError,
     Sha256,
 )
+from ai_incident_investigator.knowledge.index_status import (
+    IndexStatusUnavailable,
+    SnapshotStatus,
+    connect_for_library_index_status,
+    read_index_status,
+)
 from ai_incident_investigator.knowledge.library import (
     CreateFolder,
     DraftUpload,
@@ -41,6 +47,7 @@ from ai_incident_investigator.knowledge.loader import CorpusError
 from ai_incident_investigator.knowledge.models import Identifier, KnowledgeModel, NonEmptyText
 from ai_incident_investigator.knowledge.preview import DocumentPreview, preview_document
 from ai_incident_investigator.knowledge.retrieval_chunks import ChunkingError
+from ai_incident_investigator.knowledge.vector_index import KnowledgeIndexError
 from ai_incident_investigator.settings import Settings, get_settings
 
 router = APIRouter(prefix="/knowledge", tags=["knowledge"])
@@ -130,6 +137,20 @@ def read_library(root: LibraryRoot) -> Library:
         return list_library(root)
     except CorpusError:
         raise HTTPException(status_code=503, detail="Knowledge library is unavailable.") from None
+
+
+@router.get("/index-status")
+def read_library_index_status(root: LibraryRoot, response: Response) -> SnapshotStatus:
+    try:
+        snapshot = read_index_status(root, connect_for_library_index_status)
+    except IndexStatusUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
+    except (CorpusError, ChunkingError, KnowledgeIndexError):
+        raise HTTPException(
+            status_code=503, detail="Could not prepare the approved documents for the index check."
+        ) from None
+    response.headers["Cache-Control"] = "no-store"
+    return snapshot
 
 
 @router.get("/documents/{document_id}/preview")

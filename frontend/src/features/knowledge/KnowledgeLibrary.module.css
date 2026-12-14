@@ -136,6 +136,7 @@
 }
 
 .deleteDialog,
+.indexStatusDialog,
 .uploadDialog {
   width: min(440px, calc(100vw - 32px));
   color: #243146;
@@ -146,6 +147,7 @@
 }
 
 .deleteDialog::backdrop,
+.indexStatusDialog::backdrop,
 .uploadDialog::backdrop {
   background: #18253666;
 }
@@ -156,6 +158,32 @@
   font-size: 14px;
   line-height: 1.7;
   overflow-wrap: anywhere;
+}
+
+.indexStatusDetail,
+.indexStatusCounts {
+  color: #526783;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.indexStatusDetail {
+  margin: 4px 0 12px;
+}
+
+.indexStatusCounts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  gap: 6px 12px;
+  margin: 0 0 12px;
+  padding: 12px 0;
+  border-block: 1px solid #e3e8f0;
+}
+
+.indexStatusCounts dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .confirmDelete {

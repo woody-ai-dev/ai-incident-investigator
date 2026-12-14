@@ -1,5 +1,66 @@
 import { expect, test } from "@playwright/test";
 
+test("checks the approved index on demand without leaving the selected folder", async ({
+  page,
+}) => {
+  const folder = { id: "00000000-0000-4000-8000-000000000001", name: "Operations" };
+  await page.route("**/api/knowledge/library", (route) =>
+    route.fulfill({ json: { folders: [folder], documents: [] } }),
+  );
+  let checks = 0;
+  const serviceError = "Could not check the index. Check the Qdrant service and credentials.";
+  await page.route("**/api/knowledge/index-status", async (route) => {
+    expect(route.request().method()).toBe("GET");
+    checks += 1;
+    if (checks === 1) {
+      await route.fulfill({ status: 503, json: { detail: serviceError } });
+      return;
+    }
+    await route.fulfill({
+      json: {
+        schema_version: 1,
+        mode: "approved",
+        status: checks === 2 ? "missing" : "ready",
+        collection: "knowledge_approved_example",
+        chunk_count: 7,
+        indexed_point_count: checks === 2 ? null : 7,
+        documents: [
+          {
+            id: "deployment",
+            version: 1,
+            review_status: "approved",
+            source_sha256: "a".repeat(64),
+          },
+        ],
+      },
+    });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/knowledge");
+  const folderView = page.getByRole("button", { name: folder.name, exact: true });
+  await folderView.click();
+  const trigger = page.getByRole("button", { name: "Index status", exact: true });
+  await expect(trigger).toBeVisible();
+  expect(checks).toBe(0);
+
+  await trigger.click();
+  const dialog = page.getByRole("dialog", { name: "Index status" });
+  const retry = dialog.getByRole("button", { name: "Check again" });
+  await expect(dialog.getByRole("alert")).toHaveText(serviceError);
+  await retry.click();
+  await expect(dialog.getByText("Missing", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Indexed points")).toHaveCount(0);
+  await retry.click();
+  await expect(dialog.getByText("Ready", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Indexed points")).toBeVisible();
+  expect(checks).toBe(3);
+
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await expect(folderView).toHaveAttribute("aria-pressed", "true");
+});
+
 test("creates a folder, files a document, and restores the folder after reload", async ({
   page,
 }) => {

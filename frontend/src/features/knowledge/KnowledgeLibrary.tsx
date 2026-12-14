@@ -13,6 +13,7 @@ import controls from "../../components/FormControls.module.css";
 import workspace from "../../components/Workspace.module.css";
 import { useReadResource } from "../history/useReadResource";
 import { DeleteFolderDialog } from "./DeleteFolderDialog";
+import { IndexStatusDialog } from "./IndexStatusDialog";
 import styles from "./KnowledgeLibrary.module.css";
 
 const UploadDraftDialog = lazy(() => import("./UploadDraftDialog"));
@@ -38,6 +39,7 @@ function LibraryContents({
   const [error, setError] = useState("");
   const [folderToDelete, setFolderToDelete] = useState<Folder | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [indexStatusOpen, setIndexStatusOpen] = useState(false);
   const [previewDocument, setPreviewDocument] = useState<LibraryDocument | null>(null);
   const unfiledButton = useRef<HTMLButtonElement>(null);
   const busy = pending || refreshing;
@@ -220,6 +222,14 @@ function LibraryContents({
             >
               Refresh
             </button>
+            <button
+              type="button"
+              className={workspace.textButton}
+              disabled={busy}
+              onClick={() => setIndexStatusOpen(true)}
+            >
+              Index status
+            </button>
             {selectedFolder && (
               <button
                 type="button"
@@ -304,6 +314,7 @@ function LibraryContents({
           onDeleted={() => handleFolderDeleted(folderToDelete)}
         />
       )}
+      {indexStatusOpen && <IndexStatusDialog onDismiss={() => setIndexStatusOpen(false)} />}
       {uploadOpen && (
         <Suspense fallback={<p role="status">Loading upload form…</p>}>
           <UploadDraftDialog
