@@ -144,6 +144,15 @@ and its applicability, enter your name, and choose Approve draft. If the file
 or metadata changes during review, reload the preview before approving. The
 recorded name is a local declaration. Indexing is a separate CLI step.
 
+For documents in the general knowledge catalog, choose **Upload new version**
+beside **Preview**. The new file becomes the current draft and increments the
+version. It keeps the document ID, metadata and folder, clears the previous
+review and leaves the previous source file on disk. The library displays the
+current version. Imported runbooks are maintained in their own catalog.
+Replacing an approved file removes that document from the current approved
+snapshot until the new version has been approved. Build the index for the new
+approved snapshot from the CLI.
+
 Choose **Index status** to check the current approved index across all folders.
 The dialog shows the number of approved documents, expected chunks and indexed
 points when available. Choose **Check again** after a catalog change or an index

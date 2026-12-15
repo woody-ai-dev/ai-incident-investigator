@@ -3,6 +3,7 @@ import {
   createFolder,
   readLibrary,
   setDocumentFolder,
+  type DraftVersion,
   type Folder,
   type Library,
   type LibraryDocument,
@@ -38,7 +39,7 @@ function LibraryContents({
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [folderToDelete, setFolderToDelete] = useState<Folder | null>(null);
-  const [uploadOpen, setUploadOpen] = useState(false);
+  const [uploadTarget, setUploadTarget] = useState<LibraryDocument | "draft" | null>(null);
   const [indexStatusOpen, setIndexStatusOpen] = useState(false);
   const [previewDocument, setPreviewDocument] = useState<LibraryDocument | null>(null);
   const unfiledButton = useRef<HTMLButtonElement>(null);
@@ -141,10 +142,22 @@ function LibraryContents({
 
   function handleUploaded(document: LibraryDocument, placementIssue: string) {
     updateLibrary((current) => ({ ...current, documents: [...current.documents, document] }));
-    setUploadOpen(false);
+    setUploadTarget(null);
     setSelection(document.folder_id ?? "unfiled");
     setMessage(`Uploaded ${document.title} as a draft.`);
     setError(placementIssue);
+  }
+
+  function handleVersionUploaded(version: DraftVersion) {
+    updateLibrary((current) => ({
+      ...current,
+      documents: current.documents.map((document) =>
+        document.id === version.id ? { ...document, ...version } : document,
+      ),
+    }));
+    setUploadTarget(null);
+    setMessage(`Version ${version.version} uploaded as a draft.`);
+    setError("");
   }
 
   function handleApproved(approval: DraftApproval) {
@@ -205,7 +218,7 @@ function LibraryContents({
               type="button"
               className={`${workspace.primaryButton} ${styles.uploadAction}`}
               disabled={busy}
-              onClick={() => setUploadOpen(true)}
+              onClick={() => setUploadTarget("draft")}
             >
               Upload draft
             </button>
@@ -275,14 +288,27 @@ function LibraryContents({
                       {document.format.toUpperCase()} · Version {document.version} ·{" "}
                       {document.service} / {document.environment}
                     </p>
-                    <button
-                      type="button"
-                      className={workspace.textButton}
-                      disabled={busy}
-                      onClick={() => setPreviewDocument(document)}
-                    >
-                      Preview<span className={styles.srOnly}> {document.title}</span>
-                    </button>
+                    <div className={styles.documentActions}>
+                      <button
+                        type="button"
+                        className={workspace.textButton}
+                        disabled={busy}
+                        onClick={() => setPreviewDocument(document)}
+                      >
+                        Preview<span className={styles.srOnly}> {document.title}</span>
+                      </button>
+                      {document.can_upload_version && (
+                        <button
+                          type="button"
+                          className={workspace.textButton}
+                          disabled={busy}
+                          onClick={() => setUploadTarget(document)}
+                        >
+                          Upload new version
+                          <span className={styles.srOnly}> of {document.title}</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <span className={styles.status} data-status={document.status}>
                     {document.status === "approved" ? "Approved" : "Draft"}
@@ -315,14 +341,24 @@ function LibraryContents({
         />
       )}
       {indexStatusOpen && <IndexStatusDialog onDismiss={() => setIndexStatusOpen(false)} />}
-      {uploadOpen && (
+      {uploadTarget && (
         <Suspense fallback={<p role="status">Loading upload form…</p>}>
-          <UploadDraftDialog
-            folder={selectedFolder}
-            existingIds={library.documents.map((document) => document.id)}
-            onDismiss={() => setUploadOpen(false)}
-            onUploaded={handleUploaded}
-          />
+          {uploadTarget === "draft" ? (
+            <UploadDraftDialog
+              kind="draft"
+              folder={selectedFolder}
+              existingIds={library.documents.map((document) => document.id)}
+              onDismiss={() => setUploadTarget(null)}
+              onUploaded={handleUploaded}
+            />
+          ) : (
+            <UploadDraftDialog
+              kind="version"
+              document={uploadTarget}
+              onDismiss={() => setUploadTarget(null)}
+              onUploaded={handleVersionUploaded}
+            />
+          )}
         </Suspense>
       )}
       {previewDocument && (

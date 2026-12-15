@@ -2,7 +2,9 @@ import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "rea
 import {
   documentTypes,
   setDocumentFolder,
+  uploadDocumentVersion,
   uploadDraft,
+  type DraftVersion,
   type Folder,
   type LibraryDocument,
 } from "../../api/knowledge";
@@ -11,12 +13,19 @@ import workspace from "../../components/Workspace.module.css";
 import { suggestDraftId } from "./draftId";
 import styles from "./KnowledgeLibrary.module.css";
 
-type Props = {
-  folder: Folder | undefined;
-  existingIds: readonly string[];
-  onDismiss: () => void;
-  onUploaded: (document: LibraryDocument, placementIssue: string) => void;
-};
+type Props = { onDismiss: () => void } & (
+  | {
+      kind: "draft";
+      folder: Folder | undefined;
+      existingIds: readonly string[];
+      onUploaded: (document: LibraryDocument, placementIssue: string) => void;
+    }
+  | {
+      kind: "version";
+      document: LibraryDocument;
+      onUploaded: (version: DraftVersion) => void;
+    }
+);
 
 const fields = [
   { name: "service", label: "Service", maxLength: 64, defaultValue: "order-service" },
@@ -27,7 +36,7 @@ const fields = [
 const maxFileSize = 10 * 1024 * 1024;
 const identifierPattern = "[a-z][a-z0-9\\-]{0,63}";
 
-export default function UploadDraftDialog({ folder, existingIds, onDismiss, onUploaded }: Props) {
+export default function UploadDraftDialog(props: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
@@ -37,7 +46,7 @@ export default function UploadDraftDialog({ folder, existingIds, onDismiss, onUp
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [fileError, setFileError] = useState("");
-  const documentId = manualId ?? (file ? suggestDraftId(file.name, existingIds) : "");
+  const action = props.kind === "version" ? "Upload new version" : "Upload draft";
 
   useEffect(() => {
     const element = dialog.current;
@@ -47,7 +56,7 @@ export default function UploadDraftDialog({ folder, existingIds, onDismiss, onUp
 
   function dismiss() {
     dialog.current?.close();
-    onDismiss();
+    props.onDismiss();
   }
 
   function chooseFile(files: FileList | null) {
@@ -95,9 +104,15 @@ export default function UploadDraftDialog({ folder, existingIds, onDismiss, onUp
 
     setPending(true);
     setError("");
-    let document: LibraryDocument;
     try {
-      document = await uploadDraft(file, {
+      if (props.kind === "version") {
+        const version = await uploadDocumentVersion(file, props.document);
+        dialog.current?.close();
+        props.onUploaded(version);
+        return;
+      }
+
+      let document = await uploadDraft(file, {
         id: String(values.get("id")).trim(),
         title: String(values.get("title")).trim(),
         document_type: String(values.get("document_type")),
@@ -105,23 +120,22 @@ export default function UploadDraftDialog({ folder, existingIds, onDismiss, onUp
         environment: String(values.get("environment")).trim(),
         owner: String(values.get("owner")).trim(),
       });
+
+      let placementIssue = "";
+      if (props.folder) {
+        try {
+          document = await setDocumentFolder(document.id, props.folder.id);
+        } catch {
+          placementIssue =
+            "Draft saved. Folder assignment could not be confirmed. Refresh the library before retrying the move.";
+        }
+      }
+      dialog.current?.close();
+      props.onUploaded(document, placementIssue);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not upload the draft.");
       setPending(false);
-      return;
     }
-
-    let placementIssue = "";
-    if (folder) {
-      try {
-        document = await setDocumentFolder(document.id, folder.id);
-      } catch {
-        placementIssue =
-          "Draft saved. Folder assignment could not be confirmed. Refresh the library before retrying the move.";
-      }
-    }
-    dialog.current?.close();
-    onUploaded(document, placementIssue);
   }
 
   return (
@@ -138,11 +152,22 @@ export default function UploadDraftDialog({ folder, existingIds, onDismiss, onUp
       }}
     >
       <h2 className={styles.panelTitle} id="upload-draft-title">
-        Upload draft
+        {action}
       </h2>
       <p className={styles.dialogDescription} id="upload-draft-description">
-        Destination: <strong>{folder?.name ?? "Unfiled"}</strong>. Markdown, HTML, or PDF with text,
-        up to 10 MiB.
+        {props.kind === "draft" ? (
+          <>
+            Destination: <strong>{props.folder?.name ?? "Unfiled"}</strong>.
+          </>
+        ) : (
+          <>
+            <strong>{props.document.title}</strong> · Version {props.document.version + 1} will
+            become the current draft.{" "}
+            {props.document.status === "approved" &&
+              "The current version will leave the approved catalog. Approve the new version and rebuild the index to make it searchable."}
+          </>
+        )}{" "}
+        Markdown, HTML, or PDF with text, up to 10 MiB.
       </p>
       <form onSubmit={(event) => void submit(event)}>
         <fieldset className={styles.uploadFields} disabled={pending}>
@@ -189,45 +214,49 @@ export default function UploadDraftDialog({ folder, existingIds, onDismiss, onUp
               </p>
             )}
           </div>
-          <label>
-            Title
-            <input className={controls.text} name="title" maxLength={200} required />
-          </label>
-          <label>
-            Document ID
-            <input
-              className={controls.text}
-              name="id"
-              value={documentId}
-              maxLength={64}
-              pattern={identifierPattern}
-              onChange={(event) => setManualId(event.currentTarget.value)}
-              required
-            />
-          </label>
-          {fields.map((field) => (
-            <label key={field.name}>
-              {field.label}
-              <input
-                className={controls.text}
-                name={field.name}
-                defaultValue={field.defaultValue}
-                maxLength={field.maxLength}
-                pattern={field.maxLength === 64 ? identifierPattern : undefined}
-                required
-              />
-            </label>
-          ))}
-          <label>
-            Document type
-            <select className={controls.text} name="document_type">
-              {documentTypes.map((type) => (
-                <option key={type} value={type}>
-                  {type}
-                </option>
+          {props.kind === "draft" && (
+            <>
+              <label>
+                Title
+                <input className={controls.text} name="title" maxLength={200} required />
+              </label>
+              <label>
+                Document ID
+                <input
+                  className={controls.text}
+                  name="id"
+                  value={manualId ?? (file ? suggestDraftId(file.name, props.existingIds) : "")}
+                  maxLength={64}
+                  pattern={identifierPattern}
+                  onChange={(event) => setManualId(event.currentTarget.value)}
+                  required
+                />
+              </label>
+              {fields.map((field) => (
+                <label key={field.name}>
+                  {field.label}
+                  <input
+                    className={controls.text}
+                    name={field.name}
+                    defaultValue={field.defaultValue}
+                    maxLength={field.maxLength}
+                    pattern={field.maxLength === 64 ? identifierPattern : undefined}
+                    required
+                  />
+                </label>
               ))}
-            </select>
-          </label>
+              <label>
+                Document type
+                <select className={controls.text} name="document_type">
+                  {documentTypes.map((type) => (
+                    <option key={type} value={type}>
+                      {type}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          )}
         </fieldset>
         {error && (
           <p className={styles.error} role="alert">
@@ -244,7 +273,7 @@ export default function UploadDraftDialog({ folder, existingIds, onDismiss, onUp
             Cancel
           </button>
           <button type="submit" className={workspace.primaryButton} disabled={pending || !file}>
-            {pending ? "Uploading…" : "Upload draft"}
+            {pending ? "Uploading…" : action}
           </button>
         </div>
       </form>
