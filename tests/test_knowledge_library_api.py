@@ -2,8 +2,10 @@ import json
 import os
 import sys
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from pathlib import Path
+from threading import Barrier
 from typing import NoReturn
 
 import pytest
@@ -11,7 +13,13 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from ai_incident_investigator.knowledge import router as knowledge_router
-from ai_incident_investigator.knowledge.documents import MAX_SOURCE_BYTES
+from ai_incident_investigator.knowledge.corpus import load_knowledge_corpus
+from ai_incident_investigator.knowledge.documents import (
+    MAX_SOURCE_BYTES,
+    KnowledgeDocument,
+    KnowledgeMetadata,
+)
+from ai_incident_investigator.knowledge.extraction import LocalDocumentExtractor
 
 
 @pytest.fixture
@@ -61,6 +69,7 @@ def test_knowledge_list_reads_metadata_and_keeps_paths_private(
                 "status": "draft",
                 "version": 2,
                 "folder_id": None,
+                "can_upload_version": True,
             }
         ],
     }
@@ -101,7 +110,6 @@ def test_index_status_tracks_the_current_approved_collection(
     qdrant_client = pytest.importorskip("qdrant_client")
     from qdrant_client.http.exceptions import ResponseHandlingException
 
-    from ai_incident_investigator.knowledge.corpus import load_knowledge_corpus
     from ai_incident_investigator.knowledge.embeddings import OpenAIEmbedder
     from ai_incident_investigator.knowledge.retrieval_chunks import prepare_corpus_chunks
     from ai_incident_investigator.knowledge.vector_index import QdrantKnowledgeIndex
@@ -304,6 +312,164 @@ def _draft_parts(filename: str, content: bytes) -> dict[str, tuple[str | None, b
         "file": (filename, content),
         "metadata": (None, json.dumps(UPLOAD_FIELDS).encode()),
     }
+
+
+def _version_parts(
+    content: bytes, *, version: int = 2, status: str = "draft"
+) -> dict[str, tuple[str | None, bytes]]:
+    return {
+        "file": ("deployment.md", content),
+        "metadata": (
+            None,
+            json.dumps({"expected_version": version, "expected_status": status}).encode(),
+        ),
+    }
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Draft writes use POSIX filesystem locking")
+def test_upload_new_version_preserves_the_document_and_requires_review_again(
+    app: FastAPI, library_root: Path
+) -> None:
+    client = TestClient(app)
+    directory = library_root / "knowledge"
+    source = directory / "deployment-notes.md"
+    original = b"# Deployment notes\n\nReview the deployment log.\n"
+    replacement = b"# Deployment notes\r\n\r\nReview the new deployment log.\r\n"
+    source.write_bytes(original)
+    path = directory / "catalog.json"
+    contents = json.loads(path.read_bytes())
+    contents["documents"][0]["applicability"] = [{"kind": "log_prefix", "prefix": "Job failed"}]
+    path.write_text(json.dumps(contents), encoding="utf-8")
+
+    url = "/knowledge/documents/deployment-notes"
+    folder = client.post("/knowledge/folders", json={"name": "Operations"}).json()
+    assert client.put(f"{url}/folder", json={"folder_id": folder["id"]}).is_success
+    first = client.get(f"{url}/preview").json()
+    fingerprint = first["review"]["fingerprint"]
+    assert client.post(
+        f"{url}/approval",
+        headers=UPLOAD_HEADERS,
+        json={"review_fingerprint": fingerprint, "reviewed_by": "Reviewer"},
+    ).is_success
+    approved = json.loads(path.read_bytes())["documents"][0]
+    assert [doc.metadata.version for doc in load_knowledge_corpus(library_root)] == [2]
+
+    assert client.post(f"{url}/versions", files=_version_parts(replacement)).status_code == 403
+    assert (
+        client.post(
+            f"{url}/versions", headers=UPLOAD_HEADERS, files=_version_parts(replacement)
+        ).status_code
+        == 409
+    )
+    parts = _version_parts(replacement, status="approved")
+    uploaded = client.post(f"{url}/versions", headers=UPLOAD_HEADERS, files=parts)
+    assert uploaded.status_code == 201
+    assert uploaded.json() == {
+        "id": "deployment-notes",
+        "version": 3,
+        "status": "draft",
+        "format": "md",
+    }
+    catalogued = json.loads(path.read_bytes())["documents"]
+    assert len(catalogued) == 1
+    entry = catalogued[0]
+    expected = {**approved, "version": 3, "status": "draft", "reviewed_by": None}
+    del expected["source_review"]
+    assert entry == {**expected, "file": entry["file"]}
+    assert entry["file"] != approved["file"]
+    assert source.read_bytes() == original
+    assert (library_root / entry["file"]).read_bytes() == replacement
+    assert load_knowledge_corpus(library_root) == ()
+    assert client.post(f"{url}/versions", headers=UPLOAD_HEADERS, files=parts).status_code == 409
+    listed = client.get("/knowledge/library").json()["documents"]
+    assert [(doc["id"], doc["version"], doc["folder_id"]) for doc in listed] == [
+        ("deployment-notes", 3, folder["id"])
+    ]
+
+    assert (
+        client.post(
+            f"{url}/approval",
+            headers=UPLOAD_HEADERS,
+            json={"review_fingerprint": fingerprint, "reviewed_by": "Reviewer"},
+        ).status_code
+        == 409
+    )
+    latest = client.get(f"{url}/preview").json()
+    assert latest["review"]["fingerprint"] != fingerprint
+    assert latest["source_sha256"] == sha256(replacement).hexdigest()
+    assert "new deployment log" in latest["chunks"][0]["content"]
+    assert client.post(
+        f"{url}/approval",
+        headers=UPLOAD_HEADERS,
+        json={"review_fingerprint": latest["review"]["fingerprint"], "reviewed_by": "Reviewer"},
+    ).is_success
+    assert [doc.metadata.version for doc in load_knowledge_corpus(library_root)] == [3]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Draft writes use POSIX filesystem locking")
+def test_failed_version_upload_leaves_the_current_document_intact(
+    app: FastAPI, library_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = TestClient(app)
+    directory = library_root / "knowledge"
+    source = directory / "deployment-notes.md"
+    source.write_text("# Original", encoding="utf-8")
+    path = directory / "catalog.json"
+    original = path.read_bytes()
+    url = "/knowledge/documents/deployment-notes/versions"
+
+    invalid = client.post(url, headers=UPLOAD_HEADERS, files=_version_parts(b"\xff"))
+    assert invalid.status_code == 422
+
+    def failed_replace(source: Path, destination: Path) -> None:
+        raise OSError("simulated catalog write failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", failed_replace)
+        failed = client.post(url, headers=UPLOAD_HEADERS, files=_version_parts(b"# Revision"))
+    assert failed.status_code == 503
+    assert path.read_bytes() == original
+    assert sorted(file.name for file in directory.iterdir()) == ["catalog.json", source.name]
+    assert source.read_text(encoding="utf-8") == "# Original"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Draft writes use POSIX filesystem locking")
+def test_concurrent_uploads_only_publish_one_next_version(
+    app: FastAPI, library_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory = library_root / "knowledge"
+    original = directory / "deployment-notes.md"
+    original.write_bytes(b"# Original")
+    url = "/knowledge/documents/deployment-notes/versions"
+    extracted = Barrier(2)
+    extract = LocalDocumentExtractor.extract
+
+    def extract_together(
+        extractor: LocalDocumentExtractor, metadata: KnowledgeMetadata, source: bytes
+    ) -> KnowledgeDocument:
+        document = extract(extractor, metadata, source)
+        extracted.wait(timeout=5)
+        return document
+
+    monkeypatch.setattr(LocalDocumentExtractor, "extract", extract_together)
+
+    def upload(content: bytes) -> int:
+        with TestClient(app) as client:
+            return client.post(
+                url, headers=UPLOAD_HEADERS, files=_version_parts(content)
+            ).status_code
+
+    sources = [b"# First update", b"# Second update"]
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        results = list(workers.map(upload, sources))
+
+    assert sorted(results) == [201, 409]
+    catalog = json.loads((directory / "catalog.json").read_bytes())
+    document = catalog["documents"][0]
+    assert document["version"] == 3
+    assert (library_root / document["file"]).read_bytes() == sources[results.index(201)]
+    assert len(list(directory.glob("deployment-notes-revision-*.md"))) == 1
+    assert original.read_bytes() == b"# Original"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Draft writes use POSIX filesystem locking")
@@ -551,9 +717,20 @@ def test_imported_draft_has_a_preview_without_catalog_approval(
     response = client.get("/knowledge/documents/imported-draft/preview")
     assert response.status_code == 200
     assert response.json()["review"] is None
+    listing = client.get("/knowledge/library").json()["documents"]
+    assert [(document["id"], document["can_upload_version"]) for document in listing] == [
+        ("deployment-notes", True),
+        ("imported-draft", False),
+    ]
     response = client.post(
         "/knowledge/documents/imported-draft/approval",
         json={"review_fingerprint": "a" * 64, "reviewed_by": "Alex"},
         headers=UPLOAD_HEADERS,
+    )
+    assert response.status_code == 404
+    response = client.post(
+        "/knowledge/documents/imported-draft/versions",
+        headers=UPLOAD_HEADERS,
+        files=_version_parts(b"# Revision"),
     )
     assert response.status_code == 404

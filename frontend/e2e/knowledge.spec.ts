@@ -1,5 +1,77 @@
 import { expect, test } from "@playwright/test";
 
+test("uploads the next draft version in the current folder", async ({ page }) => {
+  const folder = { id: "00000000-0000-4000-8000-000000000001", name: "Operations" };
+  const entry = {
+    id: "deployment-notes",
+    title: "Deployment notes",
+    format: "md",
+    version: 2,
+    service: "order-service",
+    environment: "local",
+    status: "approved",
+    folder_id: folder.id,
+    can_upload_version: true,
+  };
+  let submitted = 0;
+  await page.route("**/api/knowledge/library", (route) =>
+    route.fulfill({
+      json: {
+        folders: [folder],
+        documents: [
+          entry,
+          { ...entry, id: "imported", title: "Imported runbook", can_upload_version: false },
+        ],
+      },
+    }),
+  );
+  await page.route("**/api/knowledge/documents/deployment-notes/versions", async (route) => {
+    submitted += 1;
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-requested-with"]).toBe("XMLHttpRequest");
+    expect(route.request().postData()).toContain(
+      '{"expected_version":2,"expected_status":"approved"}',
+    );
+    expect(route.request().postData()).toContain("Review deployment after the update.");
+    await route.fulfill({
+      status: 201,
+      json: { id: entry.id, format: "md", version: 3, status: "draft" },
+    });
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/knowledge");
+  const view = page.getByRole("button", { name: folder.name, exact: true });
+  await view.click();
+  const trigger = page.getByRole("button", { name: "Upload new version of Deployment notes" });
+  await expect(
+    page.getByRole("button", { name: "Upload new version of Imported runbook" }),
+  ).toHaveCount(0);
+  await trigger.click();
+  const dialog = page.getByRole("dialog", { name: "Upload new version" });
+  await expect(dialog.getByText(/Version 3 will become the current draft/)).toBeVisible();
+  await expect(dialog.getByText(/will leave the approved catalog/)).toBeVisible();
+  await expect(dialog.getByLabel("Document ID")).toHaveCount(0);
+  const upload = dialog.getByRole("button", { name: "Upload new version" });
+  await expect(upload).toBeDisabled();
+  const chooser = page.waitForEvent("filechooser");
+  await dialog.getByRole("button", { name: "Choose file" }).click();
+  await (
+    await chooser
+  ).setFiles({
+    name: "updated.md",
+    mimeType: "text/markdown",
+    buffer: Buffer.from("# Deployment notes\n\nReview deployment after the update.\n"),
+  });
+  await upload.click();
+  await expect(dialog).toBeHidden();
+  await expect(view).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText(/Version 3 · order-service/)).toBeVisible();
+  await expect(page.getByText("Draft", { exact: true })).toBeVisible();
+  await expect(trigger).toBeFocused();
+  expect(submitted).toBe(1);
+});
+
 test("checks the approved index on demand without leaving the selected folder", async ({
   page,
 }) => {

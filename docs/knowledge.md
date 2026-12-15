@@ -68,6 +68,9 @@ When changing approved content:
 2. Increment its document version.
 3. Review the updated content and approve it explicitly.
 
+For the general catalog, the library's **Upload new version** action performs
+the first two steps of this workflow and preserves the previous source file.
+
 Review metadata records a declaration. Engineering review determines whether
 the document is correct for its scope. Catalog schema and document versions have
 separate meanings. SHA-256 identifies original file bytes, including line endings.

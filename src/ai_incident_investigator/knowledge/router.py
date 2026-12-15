@@ -5,16 +5,18 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.routing import APIRoute
-from pydantic import ValidationError
+from pydantic import Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 
 from ai_incident_investigator.knowledge.corpus import (
+    DocumentVersionConflict,
     DraftConflict,
     DraftReviewConflict,
     KnowledgeDocumentNotFound,
     approve_knowledge_draft,
+    upload_knowledge_version,
 )
 from ai_incident_investigator.knowledge.documents import (
     MAX_SOURCE_BYTES,
@@ -30,6 +32,7 @@ from ai_incident_investigator.knowledge.index_status import (
 )
 from ai_incident_investigator.knowledge.library import (
     CreateFolder,
+    DocumentVersion,
     DraftUpload,
     Folder,
     Library,
@@ -75,13 +78,20 @@ class DraftApproval(KnowledgeModel):
     reviewed_by: NonEmptyText
 
 
+class VersionUpload(KnowledgeModel):
+    expected_version: Annotated[int, Field(strict=True, ge=1)]
+    expected_status: Literal["draft", "approved"]
+
+
 class DraftUploadRoute(APIRoute):
     def __init__(self, path: str, endpoint: Callable[..., Any], **kwargs: Any) -> None:
         super().__init__(path, endpoint, **kwargs)
         self.app = RequestBodyLimitMiddleware(self.app, max_body_size=MAX_SOURCE_BYTES + 16 * 1024)
 
 
-async def add_draft(request: Request, root: LibraryRoot) -> LibraryDocument:
+async def _read_draft_upload[Fields: KnowledgeModel](
+    request: Request, metadata_model: type[Fields]
+) -> tuple[Fields, DocumentFormat, bytes]:
     # Require a non-safelisted header so cross-origin HTML forms cannot submit uploads.
     if request.headers.get("X-Requested-With") != "XMLHttpRequest":
         raise HTTPException(status_code=403, detail="Upload requires X-Requested-With.")
@@ -95,7 +105,7 @@ async def add_draft(request: Request, root: LibraryRoot) -> LibraryDocument:
         if not isinstance(file, UploadFile) or not isinstance(metadata, str):
             raise HTTPException(status_code=422, detail="A file and its metadata are required.")
         try:
-            fields = DraftUpload.model_validate_json(metadata)
+            fields = metadata_model.model_validate_json(metadata)
         except ValidationError:
             raise HTTPException(status_code=422, detail="Invalid draft metadata.") from None
         try:
@@ -110,6 +120,19 @@ async def add_draft(request: Request, root: LibraryRoot) -> LibraryDocument:
         raise HTTPException(status_code=413, detail="The file exceeds the 10 MiB limit.")
     if not source:
         raise HTTPException(status_code=422, detail="The file is empty.")
+    return fields, source_format, source
+
+
+def _draft_upload_error(exc: CorpusError) -> HTTPException:
+    if isinstance(exc.__cause__, ExtractionError):
+        return HTTPException(status_code=422, detail=str(exc.__cause__))
+    if isinstance(exc.__cause__, ValidationError):
+        return HTTPException(status_code=422, detail="Invalid draft content.")
+    return HTTPException(status_code=503, detail="Could not save the knowledge draft.")
+
+
+async def add_draft(request: Request, root: LibraryRoot) -> LibraryDocument:
+    fields, source_format, source = await _read_draft_upload(request, DraftUpload)
     try:
         return await run_in_threadpool(upload_draft, root, fields, source_format, source)
     except DraftConflict:
@@ -119,15 +142,51 @@ async def add_draft(request: Request, root: LibraryRoot) -> LibraryDocument:
     except ValidationError:
         raise HTTPException(status_code=422, detail="Invalid draft metadata.") from None
     except CorpusError as exc:
-        if isinstance(exc.__cause__, ExtractionError):
-            raise HTTPException(status_code=422, detail=str(exc.__cause__)) from None
-        if isinstance(exc.__cause__, ValidationError):
-            raise HTTPException(status_code=422, detail="Invalid draft content.") from None
-        raise HTTPException(status_code=503, detail="Could not save the knowledge draft.") from None
+        raise _draft_upload_error(exc) from None
 
 
 router.add_api_route(
     "/drafts", add_draft, methods=["POST"], status_code=201, route_class_override=DraftUploadRoute
+)
+
+
+async def add_document_version(
+    request: Request, document_id: Identifier, root: LibraryRoot
+) -> DocumentVersion:
+    fields, source_format, source = await _read_draft_upload(request, VersionUpload)
+    try:
+        updated = await run_in_threadpool(
+            upload_knowledge_version,
+            root,
+            document_id,
+            source,
+            source_suffix=f".{source_format.value}",
+            expected_version=fields.expected_version,
+            expected_status=fields.expected_status,
+        )
+    except KnowledgeDocumentNotFound:
+        raise HTTPException(
+            status_code=404, detail="Document not found in the editable knowledge catalog."
+        ) from None
+    except DocumentVersionConflict:
+        raise HTTPException(
+            status_code=409, detail="The document changed. Refresh the library and try again."
+        ) from None
+    except DraftConflict:
+        raise HTTPException(status_code=409, detail="Draft destination already exists.") from None
+    except CorpusError as exc:
+        raise _draft_upload_error(exc) from None
+    return DocumentVersion(
+        id=updated.id, format=updated.source_format, version=updated.version, status=updated.status
+    )
+
+
+router.add_api_route(
+    "/documents/{document_id}/versions",
+    add_document_version,
+    methods=["POST"],
+    status_code=201,
+    route_class_override=DraftUploadRoute,
 )
 
 

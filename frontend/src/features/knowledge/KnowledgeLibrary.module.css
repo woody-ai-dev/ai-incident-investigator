@@ -340,6 +340,12 @@
   line-height: 1.5;
 }
 
+.documentActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
 .status {
   justify-self: start;
   padding: 4px 8px;

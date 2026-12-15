@@ -6,6 +6,7 @@ from hashlib import sha256
 from pathlib import Path, PurePosixPath
 from shutil import copymode
 from tempfile import TemporaryDirectory
+from uuid import uuid4
 
 from pydantic import ValidationError
 
@@ -35,6 +36,10 @@ class DraftConflict(CorpusError):
 
 class DraftReviewConflict(CorpusError):
     """The reviewed draft has changed or already been approved."""
+
+
+class DocumentVersionConflict(CorpusError):
+    """The current version changed before the replacement was published."""
 
 
 class KnowledgeDocumentNotFound(CorpusError):
@@ -99,19 +104,24 @@ def _combined_catalog(root: Path, catalog: KnowledgeCatalog) -> KnowledgeCatalog
     )
 
 
-def _read_catalogs(root: Path) -> tuple[KnowledgeCatalog, KnowledgeCatalog]:
+def _parse_catalogs(root: Path, original: bytes) -> tuple[KnowledgeCatalog, KnowledgeCatalog]:
     try:
-        catalog = KnowledgeCatalog.model_validate_json(
-            _read_bytes(_local_file(root, CATALOG_PATH), limit=MAX_CATALOG_BYTES)
-        )
+        catalog = KnowledgeCatalog.model_validate_json(original)
         return catalog, _combined_catalog(root, catalog)
     except ValidationError as exc:
         raise CorpusError(f"Invalid knowledge catalog: {exc.errors()[0]['msg']}") from exc
 
 
+def load_knowledge_catalogs(root: Path) -> tuple[KnowledgeCatalog, KnowledgeCatalog]:
+    """Read the general and combined catalogs from the same catalog snapshot."""
+    root = root.resolve()
+    original = _read_bytes(_local_file(root, CATALOG_PATH), limit=MAX_CATALOG_BYTES)
+    return _parse_catalogs(root, original)
+
+
 def load_knowledge_metadata(root: Path) -> tuple[KnowledgeMetadata, ...]:
     """Read the combined catalogs without opening or extracting document sources."""
-    _, catalog = _read_catalogs(root.resolve())
+    _, catalog = load_knowledge_catalogs(root)
     return tuple(sorted(catalog.documents, key=lambda document: document.id))
 
 
@@ -256,7 +266,12 @@ def _publish_draft(
     # Preserve the author-provided keys and values in existing entries.
     data = json.loads(original)
     data.setdefault("documents", []).append(metadata.model_dump(mode="json"))
-    destination = root / metadata.file
+    _publish_source_and_catalog(catalog_path, data, root / metadata.file, source)
+
+
+def _publish_source_and_catalog(
+    catalog_path: Path, data: object, destination: Path, source: bytes
+) -> None:
     with TemporaryDirectory(prefix=".draft-", dir=catalog_path.parent) as directory:
         staged_source = Path(directory) / destination.name
         staged_catalog = Path(directory) / catalog_path.name
@@ -265,13 +280,60 @@ def _publish_draft(
         try:
             os.link(staged_source, destination)
         except FileExistsError as exc:
-            raise DraftConflict(f"Draft destination already exists: {metadata.file}") from exc
+            raise DraftConflict(f"Draft destination already exists: {destination.name}") from exc
         try:
             # Publish the source first so readers never see an entry for a partial file.
             os.replace(staged_catalog, catalog_path)
         except OSError:
             destination.unlink()
             raise
+
+
+def upload_knowledge_version(
+    root: Path,
+    document_id: str,
+    source: bytes,
+    *,
+    source_suffix: str,
+    expected_version: int,
+    expected_status: str,
+) -> KnowledgeMetadata:
+    """Publish a new draft for one general-catalog document and keep its previous source."""
+    if not 0 < len(source) <= MAX_SOURCE_BYTES:
+        raise CorpusError("Draft source is empty or too large")
+    root = root.resolve()
+    catalog_path = _local_file(root, CATALOG_PATH)
+    catalog, _ = load_knowledge_catalogs(root)
+    current = _require_document(catalog.documents, document_id)
+    if current.version != expected_version or current.status != expected_status:
+        raise DocumentVersionConflict("The document changed; refresh the library and try again")
+
+    # Give each source its own path so readers using the old catalog still see complete bytes.
+    changes = {
+        "file": f"knowledge/{current.id}-revision-{uuid4().hex}{source_suffix}",
+        "version": current.version + 1,
+        "status": "draft",
+        "reviewed_by": None,
+    }
+    updated = KnowledgeMetadata.model_validate(
+        {**current.model_dump(exclude={"source_review"}), **changes}
+    )
+    _extract_document(LocalDocumentExtractor(), updated, source)
+
+    with lock_knowledge_directory(catalog_path.parent):
+        original = _read_bytes(_local_file(root, CATALOG_PATH), limit=MAX_CATALOG_BYTES)
+        catalog, combined = _parse_catalogs(root, original)
+        if _require_document(catalog.documents, document_id) != current:
+            raise DocumentVersionConflict("The document changed; refresh the library and try again")
+        if any(item.file == updated.file for item in combined.documents):
+            raise DraftConflict(f"Draft destination already exists: {updated.file}")
+
+        data = json.loads(original)
+        entry = data["documents"][catalog.documents.index(current)]
+        entry.update(changes)
+        entry.pop("source_review", None)
+        _publish_source_and_catalog(catalog_path, data, root / updated.file, source)
+    return updated
 
 
 def _require_document(
@@ -295,7 +357,7 @@ def load_knowledge_document_for_preview(
 ) -> tuple[KnowledgeDocument, bool]:
     """Extract one document and indicate whether its draft can be approved here."""
     root = root.resolve()
-    general, combined = _read_catalogs(root)
+    general, combined = load_knowledge_catalogs(root)
     metadata = _require_document(combined.documents, document_id)
     document = _extract_document(
         LocalDocumentExtractor(), metadata, _read_document_source(root, metadata)

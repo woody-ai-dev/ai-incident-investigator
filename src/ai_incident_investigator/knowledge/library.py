@@ -8,6 +8,7 @@ from pydantic import Field, ValidationError, model_validator
 
 from ai_incident_investigator.knowledge.corpus import (
     add_knowledge_draft_bytes,
+    load_knowledge_catalogs,
     load_knowledge_metadata,
     lock_knowledge_directory,
 )
@@ -53,14 +54,18 @@ class DraftUpload(KnowledgeModel):
     owner: NonEmptyText
 
 
-class LibraryDocument(SetDocumentFolder):
+class DocumentVersion(KnowledgeModel):
     id: Identifier
-    title: str
     format: DocumentFormat
     version: int
+    status: Literal["draft", "approved"]
+
+
+class LibraryDocument(DocumentVersion, SetDocumentFolder):
+    title: str
     service: Identifier
     environment: Identifier
-    status: Literal["draft", "approved"]
+    can_upload_version: bool
 
 
 class Library(KnowledgeModel):
@@ -109,7 +114,9 @@ def _write_organization(path: Path, organization: _Organization) -> None:
         os.replace(staged, path)
 
 
-def _document(metadata: KnowledgeMetadata, folder_id: UUID | None) -> LibraryDocument:
+def _document(
+    metadata: KnowledgeMetadata, folder_id: UUID | None, *, can_upload_version: bool
+) -> LibraryDocument:
     return LibraryDocument(
         id=metadata.id,
         title=metadata.title,
@@ -119,17 +126,24 @@ def _document(metadata: KnowledgeMetadata, folder_id: UUID | None) -> LibraryDoc
         environment=metadata.environment,
         status=metadata.status,
         folder_id=folder_id,
+        can_upload_version=can_upload_version,
     )
 
 
 def list_library(root: Path) -> Library:
     root = root.resolve()
-    documents = load_knowledge_metadata(root)
+    general, combined = load_knowledge_catalogs(root)
+    general_ids = {document.id for document in general.documents}
     organization = _read_organization(root / "knowledge/folders.json")
     return Library(
         folders=tuple(sorted(organization.folders, key=lambda folder: folder.name.casefold())),
         documents=tuple(
-            _document(item, organization.assignments.get(item.id)) for item in documents
+            _document(
+                item,
+                organization.assignments.get(item.id),
+                can_upload_version=item.id in general_ids,
+            )
+            for item in sorted(combined.documents, key=lambda item: item.id)
         ),
     )
 
@@ -148,7 +162,7 @@ def upload_draft(
         environment=fields.environment,
         owner=fields.owner,
     )
-    return _document(preview.metadata, None)
+    return _document(preview.metadata, None, can_upload_version=True)
 
 
 def create_folder(root: Path, request: CreateFolder) -> Folder:
@@ -194,7 +208,8 @@ def set_document_folder(root: Path, document_id: str, folder_id: UUID | None) ->
     root = root.resolve()
     path = root / "knowledge/folders.json"
     with lock_knowledge_directory(path.parent):
-        documents = {item.id: item for item in load_knowledge_metadata(root)}
+        general, combined = load_knowledge_catalogs(root)
+        documents = {item.id: item for item in combined.documents}
         if document_id not in documents:
             raise LibraryItemNotFound("Document not found.")
         organization = _read_organization(path)
@@ -211,4 +226,8 @@ def set_document_folder(root: Path, document_id: str, folder_id: UUID | None) ->
             _write_organization(
                 path, _Organization(folders=organization.folders, assignments=assignments)
             )
-    return _document(documents[document_id], folder_id)
+    return _document(
+        documents[document_id],
+        folder_id,
+        can_upload_version=any(item.id == document_id for item in general.documents),
+    )
