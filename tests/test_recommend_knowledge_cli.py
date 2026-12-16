@@ -2,6 +2,7 @@ import json
 import runpy
 import sys
 from collections.abc import Sequence
+from contextlib import nullcontext
 from importlib.util import find_spec
 from pathlib import Path
 from typing import NoReturn
@@ -154,8 +155,6 @@ def test_namespace_collision_is_rejected_before_clients(
         ("missing-index", False),
         ("embedding-error", False),
         ("no-context", False),
-        ("inapplicable", False),
-        ("inapplicable", True),
         ("qdrant-error", False),
         ("qdrant-error", True),
     ],
@@ -189,14 +188,6 @@ def test_cli_runs_retrieval_assembly_and_generation_with_recorded_failures(
                 raise EmbeddingError("Fixture embedding failure")
             self.total_tokens += len(texts) * 3
             return [[1.0, 0.0, 1.0] for _ in texts]
-
-    if mode == "inapplicable":
-        catalog_path = root / "knowledge/catalog.json"
-        catalog = json.loads(catalog_path.read_text())
-        catalog["documents"][0]["applicability"] = [
-            {"kind": "log_prefix", "prefix": "JVM garbage collection stalled:"}
-        ]
-        catalog_path.write_text(json.dumps(catalog))
 
     chunks = prepare_corpus_chunks(
         load_knowledge_corpus(root, include_drafts=True), include_drafts=True
@@ -294,7 +285,7 @@ def test_cli_runs_retrieval_assembly_and_generation_with_recorded_failures(
             )
             if context_only:
                 extra = (*extra, "--context-only")
-            if mode in {"completed", "no-context", "inapplicable"}:
+            if mode in {"completed", "no-context"}:
                 invoke(monkeypatch, root, *extra)
             else:
                 with pytest.raises(SystemExit) as error:
@@ -305,7 +296,6 @@ def test_cli_runs_retrieval_assembly_and_generation_with_recorded_failures(
         expected = {
             "completed": "context_ready" if context_only else "completed",
             "no-context": "skipped",
-            "inapplicable": "skipped",
         }.get(mode, "failed")
         assert output["status"] == expected
         assert output["mode"] == "preview"
@@ -327,18 +317,6 @@ def test_cli_runs_retrieval_assembly_and_generation_with_recorded_failures(
             assert output["generation_usage"]["tokens"]["total_tokens"] == 15
         else:
             assert output["generation_usage"] is None
-        if mode == "inapplicable":
-            assert output["issue"] == (
-                "No retrieved knowledge documents match the recorded observations."
-            )
-            assert output["collection"] == QdrantKnowledgeIndex(
-                connection, FixtureEmbedder()
-            ).collection_name(chunks, include_drafts=True)
-            assert output["generation_usage"] is None
-            assert output["assembly"]["context"]["chunks"] == []
-            assert output["assembly"]["omitted"] == [
-                {"chunk_id": chunks[0].id, "reason": "inapplicable"}
-            ]
         if mode == "qdrant-error":
             assert output["generation_usage"] is None
             assert output["issue"] == "Qdrant request failed; check the service and credentials"
@@ -348,6 +326,124 @@ def test_cli_runs_retrieval_assembly_and_generation_with_recorded_failures(
             assert output["embedding_total_tokens"] == 0
         else:
             assert output["embedding_total_tokens"] == 3
+    finally:
+        connection.close()
+
+
+@pytest.mark.parametrize("context_only", [False, True])
+def test_inapplicable_scope_is_skipped_before_clients(
+    root: Path,
+    context_only: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import openai
+    import qdrant_client
+
+    from ai_incident_investigator.knowledge.corpus import load_knowledge_corpus
+    from ai_incident_investigator.knowledge.embeddings import EmbeddingSpec
+    from ai_incident_investigator.knowledge.recommendations import NO_APPLICABLE_KNOWLEDGE_ISSUE
+    from ai_incident_investigator.knowledge.retrieval_chunks import prepare_corpus_chunks
+    from ai_incident_investigator.knowledge.vector_index import knowledge_collection_name
+
+    catalog_path = root / "knowledge/catalog.json"
+    catalog = json.loads(catalog_path.read_text())
+    catalog["documents"][0]["applicability"] = [
+        {"kind": "log_prefix", "prefix": "JVM garbage collection stalled:"}
+    ]
+    catalog_path.write_text(json.dumps(catalog))
+    chunks = prepare_corpus_chunks(
+        load_knowledge_corpus(root, include_drafts=True), include_drafts=True
+    )
+
+    def forbidden(*args: object, **kwargs: object) -> NoReturn:
+        raise AssertionError("A scope without applicable documents must create no external clients")
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setattr(openai, "OpenAI", forbidden)
+    monkeypatch.setattr(qdrant_client, "QdrantClient", forbidden)
+    invoke(monkeypatch, root, "--include-drafts", *(("--context-only",) if context_only else ()))
+    output = json.loads(capsys.readouterr().out)
+    assert output["status"] == "skipped"
+    assert output["issue"] == NO_APPLICABLE_KNOWLEDGE_ISSUE
+    assert output["collection"] == knowledge_collection_name(
+        chunks, EmbeddingSpec(), include_drafts=True
+    )
+    assert output["embedding_total_tokens"] == 0
+    assert output["generation_usage"] is None
+    assert output["assembly"]["context"]["chunks"] == []
+    assert output["assembly"]["omitted"] == []
+
+
+def test_recommendation_search_keeps_the_candidate_slot_for_applicable_documents(
+    root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import openai
+    import qdrant_client
+
+    from ai_incident_investigator.knowledge import embeddings
+    from ai_incident_investigator.knowledge.corpus import load_knowledge_corpus
+    from ai_incident_investigator.knowledge.embeddings import EmbeddingSpec
+    from ai_incident_investigator.knowledge.retrieval_chunks import prepare_corpus_chunks
+    from ai_incident_investigator.knowledge.vector_index import QdrantKnowledgeIndex, SearchRequest
+
+    class FixtureEmbedder:
+        spec = EmbeddingSpec(provider="fixture", model="fixture", dimensions=3)
+
+        def __init__(self) -> None:
+            self.total_tokens = 0
+
+        def embed(self, texts: Sequence[str]) -> list[list[float]]:
+            self.total_tokens += len(texts)
+            return [
+                [1.0, 0.0, 0.0] if text == "heap" or "Reference" in text else [0.5, 0.5, 0.0]
+                for text in texts
+            ]
+
+    path = root / "knowledge/catalog.json"
+    catalog = json.loads(path.read_bytes())
+    document = catalog["documents"][0]
+    document.update(
+        status="approved",
+        reviewed_by="fixture-reviewer",
+        applicability=[{"kind": "log_prefix", "prefix": "A simulated timeout"}],
+    )
+    (root / "knowledge/reference.md").write_text("# Reference\n\nHeap policies.\n")
+    catalog["documents"].append(
+        {
+            **document,
+            "id": "reference-guide",
+            "file": "knowledge/reference.md",
+            "title": "Reference guide",
+            "applicability": [],
+        }
+    )
+    path.write_text(json.dumps(catalog))
+    chunks = prepare_corpus_chunks(load_knowledge_corpus(root))
+
+    connection = qdrant_client.QdrantClient(":memory:")
+    try:
+        index = QdrantKnowledgeIndex(connection, FixtureEmbedder())
+        collection = index.build(chunks)
+        request = SearchRequest(text="heap", service="order-service", environment="local", limit=1)
+        (unfiltered,) = index.search(chunks, request)
+        assert unfiltered.chunk.document.id == "reference-guide"
+
+        with monkeypatch.context() as patch:
+            patch.setenv("OPENAI_API_KEY", "fixture")
+            patch.setattr(openai, "OpenAI", lambda **kwargs: nullcontext())
+            patch.setattr(embeddings, "OpenAIEmbedder", lambda provider: FixtureEmbedder())
+            patch.setattr(qdrant_client, "QdrantClient", lambda **kwargs: connection)
+            patch.setattr(connection, "close", lambda: None)
+            invoke(monkeypatch, root, "--limit", "1", "--context-only")
+
+        output = json.loads(capsys.readouterr().out)
+        assert output["status"] == "context_ready"
+        assert output["collection"] == collection
+        assert output["embedding_total_tokens"] == 1
+        (selected,) = output["assembly"]["context"]["chunks"]
+        assert selected["chunk"]["document"]["id"] == "heap-checks"
+        assert connection.count(collection, exact=True).count == len(chunks)
     finally:
         connection.close()
 

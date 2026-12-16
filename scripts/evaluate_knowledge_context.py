@@ -6,6 +6,7 @@ from typing import Literal, Self
 
 from pydantic import ValidationError, model_validator
 
+from ai_incident_investigator.knowledge.applicability import applicable_document_ids
 from ai_incident_investigator.knowledge.models import KnowledgeModel
 from ai_incident_investigator.knowledge.passage_labels import (
     ContextCase,
@@ -72,6 +73,8 @@ def diagnose_passage(
     selected_ids: list[str],
     eligible_ids: list[str],
     omitted: tuple[OmittedChunk, ...],
+    *,
+    applicable: bool,
 ) -> dict[str, object]:
     eligible = set(eligible_ids)
     matching_omissions = [
@@ -84,7 +87,7 @@ def diagnose_passage(
         status = "selected"
     elif any(item.reason in {"byte_budget", "chunk_limit"} for item in matching_omissions):
         status = "omitted_by_budget"
-    elif matching_omissions:
+    elif matching_omissions or (eligible_ids and not applicable):
         status = "filtered_by_applicability"
     elif eligible_ids:
         status = "not_retrieved"
@@ -105,6 +108,8 @@ def evaluate_context(
     omitted = assembly.omitted if assembly is not None else ()
     context_observed = artifact.status != "failed" or bool(chunks or omitted)
     eligible = scoped_snapshot(snapshot, artifact) if snapshot is not None else None
+    scoped_documents = {chunk.document.id: chunk.document for chunk in eligible or ()}
+    applicable = applicable_document_ids(artifact.investigation, scoped_documents.values())
     passages: list[dict[str, object]] = []
     matched = 0
 
@@ -117,7 +122,12 @@ def evaluate_context(
         }
         if snapshot is not None:
             passage["retrieval_diagnosis"] = (
-                diagnose_passage(matches, matching_chunk_ids(label, eligible), omitted)
+                diagnose_passage(
+                    matches,
+                    matching_chunk_ids(label, eligible),
+                    omitted,
+                    applicable=label.document_id in applicable,
+                )
                 if eligible is not None and context_observed
                 else None
             )
