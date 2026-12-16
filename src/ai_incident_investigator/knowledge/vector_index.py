@@ -1,5 +1,6 @@
 import json
 import math
+from collections.abc import Set
 from hashlib import sha256
 from typing import TYPE_CHECKING, Annotated, Literal
 from uuid import NAMESPACE_URL, uuid5
@@ -156,16 +157,26 @@ class QdrantKnowledgeIndex:
         request: SearchRequest,
         *,
         include_drafts: bool = False,
+        document_ids: Set[str] | None = None,
     ) -> tuple[SearchHit, ...]:
         from qdrant_client import models
 
         collection = self.collection_name(chunks, include_drafts=include_drafts)
-        eligible = {
+        scoped = {
             chunk.id: chunk
             for chunk in chunks
             if chunk.document.service == request.service
             and chunk.document.environment == request.environment
         }
+        eligible = (
+            scoped
+            if document_ids is None
+            else {
+                chunk_id: chunk
+                for chunk_id, chunk in scoped.items()
+                if chunk.document.id in document_ids
+            }
+        )
         if not eligible:
             return ()
         inspection = inspect_knowledge_collection(
@@ -189,15 +200,19 @@ class QdrantKnowledgeIndex:
         }
         if not include_drafts:
             conditions["status"] = "approved"
+        filters: list[models.Condition] = [
+            models.FieldCondition(key=key, match=models.MatchValue(value=value))
+            for key, value in conditions.items()
+        ]
+        if len(eligible) < len(scoped):
+            # Existing snapshots already address chunks by deterministic point ID.
+            filters.append(
+                models.HasIdCondition(has_id=[_point_id(chunk_id) for chunk_id in eligible])
+            )
         response = self._client.query_points(
             collection,
             query=vectors[0],
-            query_filter=models.Filter(
-                must=[
-                    models.FieldCondition(key=key, match=models.MatchValue(value=value))
-                    for key, value in conditions.items()
-                ]
-            ),
+            query_filter=models.Filter(must=filters),
             limit=request.limit,
             with_payload=True,
             with_vectors=False,

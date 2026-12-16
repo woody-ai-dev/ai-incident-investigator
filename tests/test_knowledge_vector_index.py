@@ -109,6 +109,10 @@ def test_real_local_search_filters_service_and_environment(client: QdrantClient)
 
     assert [hit.chunk for hit in hits] == list(matching)
     assert -1.000001 <= hits[0].score <= 1.000001
+    calls = len(embedder.calls)
+    other_scopes = {chunk.document.id for chunk in chunks if chunk not in matching}
+    assert index.search(chunks, request(), document_ids=other_scopes) == ()
+    assert len(embedder.calls) == calls
     records, _ = client.scroll(name, limit=20, with_payload=True, with_vectors=False)
     assert len(records) == 3
     assert {record.payload["chunk_id"] for record in records if record.payload} == {
@@ -251,7 +255,8 @@ def test_same_index_contract_with_real_qdrant_server() -> None:
     connection = QdrantClient(url=url, timeout=10)
     name: str | None = None
     try:
-        chunks = make_chunks()
+        selected = make_chunks()
+        chunks = (*selected, *make_chunks())
         embedder = FakeEmbedder()
         index = QdrantKnowledgeIndex(connection, embedder)
         missing = inspect_knowledge_collection(
@@ -267,7 +272,12 @@ def test_same_index_contract_with_real_qdrant_server() -> None:
         )
         assert ready.status == "ready"
         assert ready.indexed_point_count == len(chunks)
-        assert index.search(chunks, request())[0].chunk == chunks[0]
+        assert [
+            hit.chunk
+            for hit in index.search(
+                chunks, request(limit=1), document_ids={selected[0].document.id}
+            )
+        ] == list(selected)
     finally:
         if name is not None:
             connection.delete_collection(name)

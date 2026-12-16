@@ -66,8 +66,8 @@ original evidence is available for checking each claim. See the
 - Indexes identify corpus, metadata, embedding and chunking snapshots. Corpus
   changes need reindexing; an old index or preview index is not a fallback.
 - Dense search has no reranker, hybrid search or calibrated relevance threshold.
-  Applicability is an authored rule over observations and collection outcomes,
-  not a general semantic relevance classifier.
+  Recommendation search applies catalog rules over observations and collection
+  outcomes before ranking.
 - Status-conditioned checks that prohibit telemetry citations receive server-built
   reasons. Other reasons and overall limitations remain model-generated and can
   be imprecise. Known presentation weaknesses include internal instruction numbers

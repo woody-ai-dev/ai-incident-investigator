@@ -576,16 +576,17 @@ incident and selected documents.
 SDK retries are disabled for this command. No documents are approved automatically.
 
 The CLI uses an existing index for the current corpus and chunk policy. Approved
-mode is the default. After search, it applies catalog applicability to the
-returned hits and then assembles the context within its budget. This lets an
-applicable candidate use a slot that an excluded candidate would have occupied.
-The filter preserves the ranking of candidates that remain.
+mode is the default. It evaluates catalog applicability against the exported
+observations before querying Qdrant. The search ranks only the allowed points in
+the current scope, so documents that fail their rules cannot fill the candidate
+limit. It uses the existing collection's point IDs.
 
-The CLI records excluded hits as `inapplicable`. It returns `status=skipped`
-when no scoped document exists, all retrieved hits are inapplicable, or no
-whole candidate fits the context budget. A skip after search can retain
-query-embedding usage and the collection fingerprint. The recommendation model
-is called only for a nonempty context.
+The CLI returns `status=skipped` when no scoped document exists, the scoped
+documents fail applicability, or no whole candidate fits the context budget.
+An applicability skip records the expected collection fingerprint with zero
+embedding tokens and makes no Qdrant or model request. A skip after search
+can retain query-embedding usage. The recommendation model is called only for
+a nonempty context.
 
 Each generated check has separate `knowledge_ids` and `evidence_ids`. At least one
 selected knowledge ID is required per check. The cited passages must directly
@@ -1127,7 +1128,7 @@ these statuses:
 | --- | --- |
 | `selected` | At least one matching chunk entered the model context. |
 | `omitted_by_budget` | A matching chunk was returned but omitted for `chunk_limit` or `byte_budget`. |
-| `filtered_by_applicability` | Matching returned chunks were excluded by catalog applicability and none were omitted for budget. |
+| `filtered_by_applicability` | The matching document fails the catalog rules for the export, or a historical artifact recorded an explicit applicability omission. |
 | `not_retrieved` | The matching chunk exists in scope but none appeared among the returned candidates. |
 | `not_in_scoped_snapshot` | No chunk in the scope matches the label, including the required phrase. |
 

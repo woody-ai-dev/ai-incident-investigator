@@ -237,6 +237,37 @@ def test_prepared_chunks_identify_where_passages_were_lost(
     ]
 
 
+def test_prepared_snapshot_explains_a_prefiltered_passage(
+    prepared_case: tuple[Path, Path, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    dataset, artifact, prepared = prepared_case
+    snapshot = cli.PreparedChunks.model_validate_json(prepared.read_bytes())
+    selected, omitted, missed = snapshot.chunks
+    reference_document = LocalDocumentExtractor().extract(
+        missed.document.model_copy(update={"applicability": ()}), missed.content.encode("utf-8")
+    )
+    (reference,) = prepare_document_chunks(reference_document, policy=missed.policy)
+    chunks = (selected, omitted, reference)
+    prepared.write_text(snapshot.model_copy(update={"chunks": chunks}).model_dump_json())
+    data = json.loads(artifact.read_bytes())
+    data["collection"] = knowledge_collection_name(
+        chunks, EmbeddingSpec.model_validate(data["embedding"])
+    )
+    artifact.write_text(json.dumps(data), encoding="utf-8")
+
+    invoke(monkeypatch, dataset, artifact, "--prepared-chunks", str(prepared))
+
+    result = json.loads(capsys.readouterr().out)
+    diagnosis = result["passages"][2]["retrieval_diagnosis"]
+    assert diagnosis == {
+        "status": "filtered_by_applicability",
+        "eligible_chunk_ids": [reference.id],
+        "omitted": [],
+    }
+
+
 @pytest.mark.parametrize(
     ("change", "message"),
     [

@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from qdrant_client import QdrantClient
 from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
 
-from ai_incident_investigator.knowledge.applicability import applicable_hits
+from ai_incident_investigator.knowledge.applicability import applicable_document_ids
 from ai_incident_investigator.knowledge.corpus import load_knowledge_corpus
 from ai_incident_investigator.knowledge.embeddings import (
     EmbeddingError,
@@ -35,16 +35,15 @@ from ai_incident_investigator.knowledge.retrieval_chunks import (
     prepare_corpus_chunks,
 )
 from ai_incident_investigator.knowledge.retrieval_context import (
-    ContextAssembly,
     ContextError,
     ContextPolicy,
-    OmittedChunk,
     assemble_context,
 )
 from ai_incident_investigator.knowledge.vector_index import (
     KnowledgeIndexError,
     QdrantKnowledgeIndex,
     SearchRequest,
+    knowledge_collection_name,
 )
 from ai_incident_investigator.llm.knowledge_recommender import (
     PROMPT_SHA256,
@@ -128,12 +127,17 @@ def main() -> None:
             parser.exit(
                 status=1, message="Investigation evidence IDs overlap knowledge chunk IDs\n"
             )
-        scoped = any(
-            chunk.document.service == request.service
-            and chunk.document.environment == request.environment
+        scoped = {
+            chunk.document.id: chunk.document
             for chunk in chunks
-        )
-        if scoped:
+            if chunk.document.service == request.service
+            and chunk.document.environment == request.environment
+        }
+        applicable_ids = applicable_document_ids(investigation, scoped.values())
+        if scoped and not applicable_ids:
+            collection = knowledge_collection_name(chunks, spec, include_drafts=args.include_drafts)
+            issue = NO_APPLICABLE_KNOWLEDGE_ISSUE
+        elif applicable_ids:
             # Reject oversized telemetry before the query-embedding operation.
             build_input(investigation, assembly.context)
             api_key = os.getenv("OPENAI_API_KEY", "").strip()
@@ -157,39 +161,25 @@ def main() -> None:
                     index = QdrantKnowledgeIndex(connection, embedder)
                     collection = index.collection_name(chunks, include_drafts=args.include_drafts)
                     try:
-                        hits = index.search(chunks, request, include_drafts=args.include_drafts)
+                        hits = index.search(
+                            chunks,
+                            request,
+                            include_drafts=args.include_drafts,
+                            document_ids=applicable_ids,
+                        )
                     except EmbeddingError:
                         embedding_tokens = None
                         raise
                     finally:
                         if embedding_tokens is not None:
                             embedding_tokens = embedder.total_tokens
-                    applicable = applicable_hits(investigation, hits)
                     assembly = assemble_context(
                         request,
-                        applicable,
+                        hits,
                         policy=context_policy,
                         include_drafts=args.include_drafts,
                     )
-                    applicable_ids = {hit.chunk.id for hit in applicable}
-                    inapplicable = tuple(
-                        OmittedChunk(chunk_id=chunk_id, reason="inapplicable")
-                        for chunk_id in dict.fromkeys(
-                            hit.chunk.id for hit in hits if hit.chunk.id not in applicable_ids
-                        )
-                    )
-                    if inapplicable:
-                        assembly = ContextAssembly(
-                            context=assembly.context,
-                            policy=assembly.policy,
-                            payload_bytes=assembly.payload_bytes,
-                            omitted=(*assembly.omitted, *inapplicable),
-                        )
-                    issue = (
-                        NO_APPLICABLE_KNOWLEDGE_ISSUE
-                        if hits and not applicable
-                        else "No whole retrieved chunk fits the selected context policy."
-                    )
+                    issue = "No whole retrieved chunk fits the selected context policy."
                     if assembly.context.chunks and args.context_only:
                         build_input(investigation, assembly.context)
                         status, issue = "context_ready", None
