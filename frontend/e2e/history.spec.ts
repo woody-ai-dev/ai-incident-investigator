@@ -1,6 +1,39 @@
 import { expect, test } from "@playwright/test";
 import { historyItem, investigationReport, savedId, savedInvestigation } from "./fixtures";
 
+test("checks applicable knowledge on demand and keeps the saved report visible", async ({
+  page,
+}) => {
+  let knowledgeReads = 0;
+  await page.route(`**/api/investigations/${savedId}`, (route) =>
+    route.fulfill({ json: savedInvestigation }),
+  );
+  await page.route(`**/api/investigations/${savedId}/knowledge-documents`, (route) => {
+    expect(route.request().method()).toBe("GET");
+    knowledgeReads++;
+    if (knowledgeReads === 1) {
+      return route.fulfill({ status: 503, json: { detail: "Knowledge catalog is unavailable." } });
+    }
+    return route.fulfill({
+      json: [{ id: "payment-guide", title: "Payment timeout guide", version: 3 }],
+    });
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/investigations/${savedId}`);
+  const disclosure = page.getByText("Applicable knowledge", { exact: true });
+  await expect(disclosure).toBeVisible();
+  expect(knowledgeReads).toBe(0);
+  await disclosure.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alert")).toHaveText("Knowledge catalog is unavailable.");
+  await expect(page.getByRole("region", { name: "Investigation report" })).toBeVisible();
+  await page.getByRole("button", { name: "Try again" }).click();
+  const match = page.getByRole("listitem").filter({ hasText: "Payment timeout guide" });
+  await expect(match).toContainText("Version 3");
+  expect(knowledgeReads).toBe(2);
+});
+
 test("opens a saved report after creation, reloads its URL and never repeats analysis", async ({
   page,
 }) => {

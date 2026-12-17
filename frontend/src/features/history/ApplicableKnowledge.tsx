@@ -1,0 +1,51 @@
+import { useCallback, useState } from "react";
+import { getInvestigationKnowledge } from "../../api/history";
+import styles from "./History.module.css";
+import { useReadResource } from "./useReadResource";
+
+export function ApplicableKnowledge({ investigationId }: { investigationId: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className={styles.card} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className={styles.knowledgeSummary}>Applicable knowledge</summary>
+      {open && <KnowledgeDocuments investigationId={investigationId} />}
+    </details>
+  );
+}
+
+function KnowledgeDocuments({ investigationId }: { investigationId: string }) {
+  const load = useCallback(
+    (signal: AbortSignal) => getInvestigationKnowledge(investigationId, signal),
+    [investigationId],
+  );
+  const result = useReadResource(investigationId, load);
+  if (result.status === "loading") return <p role="status">Checking the knowledge catalog…</p>;
+  if (result.status === "error") {
+    return (
+      <>
+        <p role="alert">{result.error.message}</p>
+        <button type="button" onClick={result.retry}>
+          Try again
+        </button>
+      </>
+    );
+  }
+  if (!result.data.length) {
+    return <p role="status">No approved documents matched the saved observations.</p>;
+  }
+  return (
+    <>
+      <p className={styles.hint}>
+        Matches from the current catalog using this report’s scope and observations.
+      </p>
+      <ul className={styles.knowledgeDocuments}>
+        {result.data.map((document) => (
+          <li key={document.id}>
+            <strong>{document.title}</strong>
+            <span>Version {document.version}</span>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}

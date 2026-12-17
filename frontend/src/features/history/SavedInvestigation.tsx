@@ -3,6 +3,7 @@ import { Link, useLocation, useParams } from "react-router";
 import { getInvestigation } from "../../api/history";
 import { ReportView } from "../investigations/ReportView";
 import { SourceFlow } from "../investigations/SourceFlow";
+import { ApplicableKnowledge } from "./ApplicableKnowledge";
 import { analysisLabels, savedTime } from "./presentation";
 import { useReadResource } from "./useReadResource";
 import styles from "./History.module.css";
@@ -91,6 +92,7 @@ function SavedInvestigationPage({ id }: { id: string }) {
           </section>
           <SourceFlow phase="success" report={result.data.report} />
           <ReportView key={id} request={result.data.request} report={result.data.report} />
+          <ApplicableKnowledge investigationId={id} />
         </>
       )}
     </>
