@@ -152,6 +152,31 @@
   margin-bottom: 20px;
   font-size: 13px;
 }
+.knowledgeSummary {
+  cursor: pointer;
+  font-size: 17px;
+  font-weight: 600;
+}
+.knowledgeDocuments {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.knowledgeDocuments li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding-top: 8px;
+  border-top: 1px solid #e7ecf4;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.knowledgeDocuments span {
+  color: #64748b;
+}
 @media (max-width: 600px) {
   .filters,
   .metadata {

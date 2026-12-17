@@ -103,6 +103,14 @@ Feature-specific UI pieces, including `SourceFlow`, live in
 `frontend/src/features/investigations/`. Form and report styles are kept in separate CSS
 modules; shared selectors and branding remain in `frontend/src/components/`.
 
+Open **Applicable knowledge** at the end of a saved investigation to see approved
+documents that match its exact service, environment, and applicability rules.
+The check uses the observations and collection outcomes from the saved report and
+metadata from the current catalog under `KNOWLEDGE_ROOT`. It reads
+`GET /investigations/{id}/knowledge-documents` on expansion. Each match shows the
+document title and version. The panel uses catalog matching, with search and
+recommendation generation available through the knowledge CLI.
+
 ## Knowledge library
 
 On macOS or Linux, start the local backend from the corpus checkout:

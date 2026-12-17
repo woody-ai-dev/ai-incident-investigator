@@ -33,9 +33,30 @@ export const historyPageSchema = z.strictObject({
 export type StoredInvestigation = z.infer<typeof storedInvestigationSchema>;
 export type HistoryPage = z.infer<typeof historyPageSchema>;
 
-async function readHistory<T>(path: string, schema: z.ZodType<T>, signal: AbortSignal): Promise<T> {
+const applicableKnowledgeSchema = z
+  .array(
+    z.strictObject({
+      id: identifier,
+      title: z.string().min(1).max(200),
+      version: z.number().int().positive(),
+    }),
+  )
+  .max(100);
+const errorDetailSchema = z.object({ detail: z.string() });
+
+async function readHistory<T>(
+  path: string,
+  schema: z.ZodType<T>,
+  signal: AbortSignal,
+  errorMessage?: string,
+): Promise<T> {
   const response = await fetchApi(path, { headers: { Accept: "application/json" }, signal });
   if (!response.ok) {
+    if (errorMessage) {
+      const body = await readJson(response).catch(() => null);
+      const detail = errorDetailSchema.safeParse(body);
+      throw new ApiError(detail.success ? detail.data.detail : errorMessage, response.status);
+    }
     const message =
       response.status === 503
         ? "History is unavailable. Check that PostgreSQL storage is configured and running."
@@ -61,4 +82,13 @@ export function getInvestigation(id: string, signal: AbortSignal): Promise<Store
     return Promise.reject(new ApiError("This saved investigation link is invalid.", 422));
   }
   return readHistory(`/api/investigations/${id}`, storedInvestigationSchema, signal);
+}
+
+export function getInvestigationKnowledge(id: string, signal: AbortSignal) {
+  return readHistory(
+    `/api/investigations/${encodeURIComponent(id)}/knowledge-documents`,
+    applicableKnowledgeSchema,
+    signal,
+    "Could not check applicable knowledge.",
+  );
 }
