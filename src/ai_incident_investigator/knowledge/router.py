@@ -27,7 +27,7 @@ from ai_incident_investigator.knowledge.documents import (
 from ai_incident_investigator.knowledge.index_status import (
     IndexStatusUnavailable,
     SnapshotStatus,
-    connect_for_library_index_status,
+    connect_to_knowledge_index,
     read_index_status,
 )
 from ai_incident_investigator.knowledge.library import (
@@ -201,7 +201,7 @@ def read_library(root: LibraryRoot) -> Library:
 @router.get("/index-status")
 def read_library_index_status(root: LibraryRoot, response: Response) -> SnapshotStatus:
     try:
-        snapshot = read_index_status(root, connect_for_library_index_status)
+        snapshot = read_index_status(root, connect_to_knowledge_index)
     except IndexStatusUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from None
     except (CorpusError, ChunkingError, KnowledgeIndexError):

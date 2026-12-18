@@ -1,4 +1,6 @@
 import json
+from collections.abc import Sequence
+from contextlib import closing, nullcontext
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -8,12 +10,18 @@ from fastapi.testclient import TestClient
 
 from ai_incident_investigator.dependencies import get_investigation_store
 from ai_incident_investigator.investigations.records import StoredInvestigation
+from ai_incident_investigator.knowledge import passage_search
+from ai_incident_investigator.knowledge.corpus import load_knowledge_corpus
+from ai_incident_investigator.knowledge.embeddings import EmbeddingSpec
 from ai_incident_investigator.knowledge.recommendations import InvestigationExport
+from ai_incident_investigator.knowledge.retrieval_chunks import prepare_corpus_chunks
+from ai_incident_investigator.knowledge.vector_index import QdrantKnowledgeIndex
 
 EXPORT = (
     Path(__file__).resolve().parents[1]
     / "evals/fixtures/knowledge-recommendations/simulated-payment-timeout.json"
 )
+SEARCH_HEADERS = {"X-Requested-With": "XMLHttpRequest"}
 
 
 @pytest.fixture
@@ -113,3 +121,105 @@ def test_catalog_failure_does_not_prevent_opening_the_saved_report(
     response = client.get(f"{report_url}/knowledge-documents")
     assert response.status_code == 503
     assert response.json() == {"detail": "Knowledge library is not configured."}
+
+
+def test_passage_search_checks_the_current_approved_index_before_embedding(
+    app: FastAPI,
+    saved_investigation: StoredInvestigation,
+    catalog: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    qdrant = pytest.importorskip("qdrant_client")
+
+    class FixtureEmbedder:
+        spec = EmbeddingSpec(provider="fixture", model="fixture", dimensions=3)
+
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, ...]] = []
+
+        def embed(self, texts: Sequence[str]) -> list[list[float]]:
+            self.calls.append(tuple(texts))
+            return [[1.0, 0.0, 1.0] for _ in texts]
+
+    approved = {
+        "id": "payment-guide",
+        "title": "Payment timeout guide",
+        "file": "knowledge/payment.md",
+        "document_type": "runbook",
+        "service": "order-service",
+        "environment": "local",
+        "owner": "fixture-owner",
+        "version": 3,
+        "status": "approved",
+        "reviewed_by": "Reviewer",
+    }
+    write_catalog(
+        catalog,
+        approved,
+        {**approved, "id": "reference", "file": "knowledge/reference.md", "applicability": []},
+        {
+            **approved,
+            "id": "draft",
+            "file": "knowledge/draft.md",
+            "status": "draft",
+            "reviewed_by": None,
+        },
+    )
+    (catalog.parent / "payment.md").write_text("# Checks\n\nInspect the retained timeout logs.\n")
+    (catalog.parent / "reference.md").write_text("# Reference\n\nReference only.\n")
+    url = f"/investigations/{saved_investigation.id}/knowledge-passages/search"
+    client = TestClient(app)
+
+    assert client.post(url, json={"query": "timeout"}).status_code == 403
+    assert client.post(url, json={"query": " "}, headers=SEARCH_HEADERS).status_code == 422
+    assert client.post(url, json={"query": "timeout"}, headers=SEARCH_HEADERS).status_code == 503
+
+    monkeypatch.setenv("LLM_ENABLED", "true")
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture-only")
+    embedder = FixtureEmbedder()
+    monkeypatch.setattr(passage_search, "OpenAI", lambda **kwargs: nullcontext())
+    monkeypatch.setattr(passage_search, "OpenAIEmbedder", lambda client: embedder)
+    with closing(qdrant.QdrantClient(":memory:")) as connection:
+        monkeypatch.setattr(
+            passage_search, "connect_to_knowledge_index", lambda: nullcontext(connection)
+        )
+        missing = client.post(url, json={"query": "timeout"}, headers=SEARCH_HEADERS)
+        assert missing.status_code == 409
+        assert embedder.calls == []
+
+        index = QdrantKnowledgeIndex(connection, FixtureEmbedder())
+        chunks = prepare_corpus_chunks(load_knowledge_corpus(catalog.parent.parent))
+        index.build(chunks)
+
+        result = client.post(url, json={"query": " timeout "}, headers=SEARCH_HEADERS)
+        assert result.status_code == 200
+        assert result.headers["Cache-Control"] == "no-store"
+        (passage,) = result.json()
+        assert passage["document_id"] == "payment-guide"
+        assert passage["version"] == 3
+        assert "Inspect the retained timeout logs." in passage["content"]
+        source = next(chunk.source for chunk in chunks if chunk.id == passage["id"])
+        assert passage["location"] == source.location.model_dump(mode="json")
+        assert embedder.calls == [("timeout",)]
+
+
+def test_passage_search_skips_external_clients_without_applicable_documents(
+    app: FastAPI,
+    saved_investigation: StoredInvestigation,
+    catalog: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    write_catalog(catalog)
+
+    def forbidden(*args: object, **kwargs: object) -> None:
+        raise AssertionError("An empty applicable scope needs no clients")
+
+    monkeypatch.setattr(passage_search, "OpenAI", forbidden)
+    monkeypatch.setattr(passage_search, "connect_to_knowledge_index", forbidden)
+    response = TestClient(app).post(
+        f"/investigations/{saved_investigation.id}/knowledge-passages/search",
+        json={"query": "timeout"},
+        headers=SEARCH_HEADERS,
+    )
+    assert response.status_code == 200
+    assert response.json() == []

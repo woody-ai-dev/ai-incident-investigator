@@ -11,18 +11,7 @@ import controls from "../../components/FormControls.module.css";
 import workspace from "../../components/Workspace.module.css";
 import { useReadResource } from "../history/useReadResource";
 import styles from "./DocumentPreviewDialog.module.css";
-
-function sourceLabel(location: DocumentPreview["chunks"][number]["location"]) {
-  if (location.kind === "markdown") {
-    return location.start_line === location.end_line
-      ? `Line ${location.start_line}`
-      : `Lines ${location.start_line}–${location.end_line}`;
-  }
-  if (location.pages.length) {
-    return `${location.pages.length === 1 ? "Page" : "Pages"} ${location.pages.join(", ")}`;
-  }
-  return `HTML element ${location.item_ref}`;
-}
+import { sourceLabel } from "./sourceLabel";
 
 function ReviewDetails({ review }: { review: DraftReview }) {
   return (

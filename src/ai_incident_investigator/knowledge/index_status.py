@@ -87,7 +87,7 @@ def read_index_status(
 
 
 @contextmanager
-def connect_for_library_index_status() -> Iterator["QdrantClient"]:
+def connect_to_knowledge_index() -> Iterator["QdrantClient"]:
     try:
         from qdrant_client import QdrantClient
         from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
@@ -95,16 +95,18 @@ def connect_for_library_index_status() -> Iterator["QdrantClient"]:
         raise IndexStatusUnavailable("Index status requires the retrieval extra.") from exc
 
     try:
-        with closing(
-            QdrantClient(
+        try:
+            client = QdrantClient(
                 url=os.getenv("QDRANT_URL") or DEFAULT_QDRANT_URL,
                 api_key=os.getenv("QDRANT_API_KEY") or None,
                 timeout=5,
                 check_compatibility=False,
             )
-        ) as connection:
+        except ValueError as exc:
+            raise IndexStatusUnavailable("The Qdrant client configuration is invalid.") from exc
+        with closing(client) as connection:
             yield connection
-    except (ResponseHandlingException, UnexpectedResponse, ValueError) as exc:
+    except (ResponseHandlingException, UnexpectedResponse) as exc:
         raise IndexStatusUnavailable(
             "Could not check the index. Check the Qdrant service and credentials."
         ) from exc

@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { getInvestigationKnowledge } from "../../api/history";
 import styles from "./History.module.css";
+import { KnowledgePassageSearch } from "./KnowledgePassageSearch";
 import { useReadResource } from "./useReadResource";
 
 export function ApplicableKnowledge({ investigationId }: { investigationId: string }) {
@@ -46,6 +47,7 @@ function KnowledgeDocuments({ investigationId }: { investigationId: string }) {
           </li>
         ))}
       </ul>
+      <KnowledgePassageSearch investigationId={investigationId} />
     </>
   );
 }

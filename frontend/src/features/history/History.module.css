@@ -177,6 +177,40 @@
 .knowledgeDocuments span {
   color: #64748b;
 }
+.knowledgeSearch {
+  margin-top: 20px;
+}
+.knowledgeSearch label {
+  font-weight: 600;
+  font-size: 13px;
+}
+.knowledgeSearch .hint {
+  margin: 4px 0 8px;
+}
+.knowledgeSearchControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 8px;
+}
+.knowledgeSearchControls input {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.knowledgePassages {
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+.knowledgePassages li + li {
+  margin-top: 8px;
+}
+.knowledgePassages summary {
+  cursor: pointer;
+}
+.knowledgePassages pre {
+  white-space: pre-wrap;
+  font-size: 13px;
+}
 @media (max-width: 600px) {
   .filters,
   .metadata {
