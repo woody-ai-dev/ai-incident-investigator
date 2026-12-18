@@ -88,7 +88,7 @@ def test_index_status_with_only_drafts_skips_extraction_and_qdrant(
     def forbidden() -> NoReturn:
         raise AssertionError("An empty approved index must not connect to Qdrant")
 
-    monkeypatch.setattr(knowledge_router, "connect_for_library_index_status", forbidden)
+    monkeypatch.setattr(knowledge_router, "connect_to_knowledge_index", forbidden)
     response = TestClient(app).get("/knowledge/index-status")
     assert response.status_code == 200
     assert response.headers["Cache-Control"] == "no-store"

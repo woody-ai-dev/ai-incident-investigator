@@ -108,8 +108,15 @@ documents that match its exact service, environment, and applicability rules.
 The check uses the observations and collection outcomes from the saved report and
 metadata from the current catalog under `KNOWLEDGE_ROOT`. It reads
 `GET /investigations/{id}/knowledge-documents` on expansion. Each match shows the
-document title and version. The panel uses catalog matching, with search and
-recommendation generation available through the knowledge CLI.
+document title and version.
+
+Use **Search passages** inside that panel to search the current approved index.
+Open a result to see the extracted text, document version, and source lines or
+pages. This requires the retrieval extra, Qdrant, and a backend with
+`LLM_ENABLED=true` and `OPENAI_API_KEY`. Each search can incur a query embedding
+charge. The backend sends the typed query for embedding and applies catalog
+rules to the saved observations locally. Recommendation generation is available
+through the knowledge CLI.
 
 ## Knowledge library
 

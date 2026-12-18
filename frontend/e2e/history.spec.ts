@@ -34,6 +34,49 @@ test("checks applicable knowledge on demand and keeps the saved report visible",
   expect(knowledgeReads).toBe(2);
 });
 
+test("searches approved passages only on submit and shows their source", async ({ page }) => {
+  let searches = 0;
+  await page.route(`**/api/investigations/${savedId}`, (route) =>
+    route.fulfill({ json: savedInvestigation }),
+  );
+  await page.route(`**/api/investigations/${savedId}/knowledge-documents`, (route) =>
+    route.fulfill({
+      json: [{ id: "payment-guide", title: "Payment timeout guide", version: 3 }],
+    }),
+  );
+  await page.route(`**/api/investigations/${savedId}/knowledge-passages/search`, (route) => {
+    searches += 1;
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-requested-with"]).toBe("XMLHttpRequest");
+    expect(route.request().postDataJSON()).toEqual({ query: "timeout" });
+    return route.fulfill({
+      json: [
+        {
+          id: `chunk-${"a".repeat(64)}`,
+          document_id: "payment-guide",
+          title: "Payment timeout guide",
+          version: 3,
+          section: "Retained logs",
+          content: "<img src=x>\nInspect the timeout logs.",
+          location: { kind: "markdown", start_line: 3, end_line: 4 },
+        },
+      ],
+    });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/investigations/${savedId}`);
+  await page.getByText("Applicable knowledge", { exact: true }).click();
+  const submit = page.getByRole("button", { name: "Search passages" });
+  await expect(submit).toBeDisabled();
+  await page.getByRole("textbox", { name: "Search query" }).fill("  timeout  ");
+  expect(searches).toBe(0);
+  await submit.click();
+  await page.getByText("Retained logs", { exact: true }).click();
+  await expect(page.getByText(/Version 3 · Lines 3–4/)).toBeVisible();
+  await expect(page.getByText(/<img src=x>/)).toBeVisible();
+  expect(searches).toBe(1);
+});
+
 test("opens a saved report after creation, reloads its URL and never repeats analysis", async ({
   page,
 }) => {

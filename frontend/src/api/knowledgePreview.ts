@@ -28,7 +28,7 @@ const draftReviewSchema = z.strictObject({
     .nullable(),
 });
 
-const sourceLocationSchema = z.discriminatedUnion("kind", [
+export const sourceLocationSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("markdown"),
     start_line: z.number().int().positive(),
@@ -40,6 +40,7 @@ const sourceLocationSchema = z.discriminatedUnion("kind", [
     pages: z.array(z.number().int().positive()),
   }),
 ]);
+export type SourceLocation = z.infer<typeof sourceLocationSchema>;
 const previewSchema = z.strictObject({
   ...documentSchema.pick({ id: true, title: true, version: true, format: true, status: true })
     .shape,

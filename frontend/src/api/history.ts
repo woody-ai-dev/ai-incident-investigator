@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ApiError, readJson, fetchApi } from "./client";
 import { reportSchema, requestSchema, timestamp, identifier, reportText } from "./contracts";
+import { sourceLocationSchema } from "./knowledgePreview";
 
 const analysisStatus = z.enum(["not_requested", "skipped", "completed", "failed"]);
 export const storedInvestigationSchema = z.strictObject({
@@ -43,14 +44,30 @@ const applicableKnowledgeSchema = z
   )
   .max(100);
 const errorDetailSchema = z.object({ detail: z.string() });
+const knowledgePassageSchema = z.strictObject({
+  id: z.string().regex(/^chunk-[a-f0-9]{64}$/),
+  document_id: identifier,
+  title: z.string().min(1).max(200),
+  version: z.number().int().positive(),
+  section: z.string().min(1).max(1000),
+  content: z.string().min(1).max(6000),
+  location: sourceLocationSchema,
+});
+const knowledgePassagesSchema = z.array(knowledgePassageSchema).max(20);
+export type KnowledgePassage = z.infer<typeof knowledgePassageSchema>;
 
-async function readHistory<T>(
+async function requestHistory<T>(
   path: string,
   schema: z.ZodType<T>,
   signal: AbortSignal,
   errorMessage?: string,
+  options?: RequestInit,
 ): Promise<T> {
-  const response = await fetchApi(path, { headers: { Accept: "application/json" }, signal });
+  const response = await fetchApi(path, {
+    headers: { Accept: "application/json" },
+    ...options,
+    signal,
+  });
   if (!response.ok) {
     if (errorMessage) {
       const body = await readJson(response).catch(() => null);
@@ -74,21 +91,43 @@ async function readHistory<T>(
 }
 
 export function listInvestigations(query: string, signal: AbortSignal): Promise<HistoryPage> {
-  return readHistory(`/api/investigations${query ? `?${query}` : ""}`, historyPageSchema, signal);
+  return requestHistory(
+    `/api/investigations${query ? `?${query}` : ""}`,
+    historyPageSchema,
+    signal,
+  );
 }
 
 export function getInvestigation(id: string, signal: AbortSignal): Promise<StoredInvestigation> {
   if (!z.uuid().safeParse(id).success) {
     return Promise.reject(new ApiError("This saved investigation link is invalid.", 422));
   }
-  return readHistory(`/api/investigations/${id}`, storedInvestigationSchema, signal);
+  return requestHistory(`/api/investigations/${id}`, storedInvestigationSchema, signal);
 }
 
 export function getInvestigationKnowledge(id: string, signal: AbortSignal) {
-  return readHistory(
+  return requestHistory(
     `/api/investigations/${encodeURIComponent(id)}/knowledge-documents`,
     applicableKnowledgeSchema,
     signal,
     "Could not check applicable knowledge.",
+  );
+}
+
+export function searchInvestigationKnowledge(id: string, query: string, signal: AbortSignal) {
+  return requestHistory(
+    `/api/investigations/${encodeURIComponent(id)}/knowledge-passages/search`,
+    knowledgePassagesSchema,
+    signal,
+    "Could not search knowledge passages.",
+    {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "X-Requested-With": "XMLHttpRequest",
+      },
+      body: JSON.stringify({ query }),
+    },
   );
 }

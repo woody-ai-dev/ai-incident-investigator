@@ -2,8 +2,8 @@ import logging
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from pydantic import ValidationError
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from pydantic import Field, ValidationError
 
 from ai_incident_investigator.dependencies import (
     get_actuator_collector,
@@ -24,9 +24,22 @@ from ai_incident_investigator.investigations.workflow import (
 )
 from ai_incident_investigator.knowledge.applicability import applicable_document_ids
 from ai_incident_investigator.knowledge.corpus import load_knowledge_metadata
+from ai_incident_investigator.knowledge.embeddings import EmbeddingError
+from ai_incident_investigator.knowledge.index_status import IndexStatusUnavailable
 from ai_incident_investigator.knowledge.loader import CorpusError
 from ai_incident_investigator.knowledge.models import Identifier, KnowledgeModel, NonEmptyText
-from ai_incident_investigator.knowledge.recommendations import InvestigationExport
+from ai_incident_investigator.knowledge.passage_search import (
+    KnowledgePassage,
+    PassageSearchDisabled,
+    find_investigation_passages,
+)
+from ai_incident_investigator.knowledge.recommendations import (
+    DEFAULT_RECOMMENDATION_LIMIT,
+    InvestigationExport,
+)
+from ai_incident_investigator.knowledge.retrieval_chunks import ChunkingError
+from ai_incident_investigator.knowledge.retrieval_context import ContextError
+from ai_incident_investigator.knowledge.vector_index import KnowledgeIndexError, SearchRequest
 from ai_incident_investigator.settings import Settings, get_settings
 from ai_incident_investigator.sources.context import ActuatorCollector
 from ai_incident_investigator.sources.metrics import MetricsCollector
@@ -39,6 +52,10 @@ class ApplicableKnowledgeDocument(KnowledgeModel):
     id: Identifier
     title: NonEmptyText
     version: int
+
+
+class KnowledgePassageQuery(KnowledgeModel):
+    query: Annotated[str, Field(min_length=1, max_length=4000)]
 
 
 @router.post(
@@ -117,6 +134,17 @@ def get_investigation(
     return record
 
 
+def _export_saved_investigation(record: StoredInvestigation) -> InvestigationExport:
+    try:
+        return InvestigationExport(
+            schema_version=record.schema_version, request=record.request, report=record.report
+        )
+    except ValidationError:
+        raise HTTPException(
+            status_code=422, detail="The saved observations do not match the investigation scope."
+        ) from None
+
+
 @router.get(
     "/{investigation_id}/knowledge-documents",
     summary="List applicable knowledge for a saved investigation",
@@ -128,14 +156,7 @@ def get_investigation_knowledge(
 ) -> tuple[ApplicableKnowledgeDocument, ...]:
     if settings.knowledge_root is None:
         raise HTTPException(status_code=503, detail="Knowledge library is not configured.")
-    try:
-        investigation = InvestigationExport(
-            schema_version=record.schema_version, request=record.request, report=record.report
-        )
-    except ValidationError:
-        raise HTTPException(
-            status_code=422, detail="The saved observations do not match the investigation scope."
-        ) from None
+    investigation = _export_saved_investigation(record)
     try:
         scoped = tuple(
             document
@@ -154,3 +175,53 @@ def get_investigation_knowledge(
         for document in scoped
         if document.id in applicable
     )
+
+
+@router.post(
+    "/{investigation_id}/knowledge-passages/search",
+    summary="Search approved knowledge passages for a saved investigation",
+)
+def search_investigation_knowledge(
+    body: KnowledgePassageQuery,
+    request: Request,
+    record: Annotated[StoredInvestigation, Depends(get_investigation)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    response: Response,
+) -> tuple[KnowledgePassage, ...]:
+    if request.headers.get("X-Requested-With") != "XMLHttpRequest":
+        raise HTTPException(status_code=403, detail="Search requires X-Requested-With.")
+    if settings.knowledge_root is None:
+        raise HTTPException(status_code=503, detail="Knowledge library is not configured.")
+    investigation = _export_saved_investigation(record)
+    try:
+        search = SearchRequest(
+            text=body.query,
+            service=record.request.service,
+            environment=record.request.environment,
+            limit=DEFAULT_RECOMMENDATION_LIMIT,
+        )
+    except ValidationError:
+        raise HTTPException(status_code=422, detail="The saved search scope is invalid.") from None
+    try:
+        passages = find_investigation_passages(
+            settings.knowledge_root,
+            investigation,
+            search,
+            settings.openai_api_key if settings.llm_enabled else None,
+        )
+    except PassageSearchDisabled as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
+    except IndexStatusUnavailable:
+        raise HTTPException(
+            status_code=503, detail="Knowledge search requires the retrieval extra and Qdrant."
+        ) from None
+    except KnowledgeIndexError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    except EmbeddingError:
+        raise HTTPException(status_code=502, detail="Could not embed the search query.") from None
+    except (CorpusError, ChunkingError, ContextError):
+        raise HTTPException(
+            status_code=503, detail="Could not prepare the approved knowledge for search."
+        ) from None
+    response.headers["Cache-Control"] = "no-store"
+    return passages
