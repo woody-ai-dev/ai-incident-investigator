@@ -115,8 +115,14 @@ Open a result to see the extracted text, document version, and source lines or
 pages. This requires the retrieval extra, Qdrant, and a backend with
 `LLM_ENABLED=true` and `OPENAI_API_KEY`. Each search can incur a query embedding
 charge. The backend sends the typed query for embedding and applies catalog
-rules to the saved observations locally. Recommendation generation is available
-through the knowledge CLI.
+rules to the saved observations locally.
+
+Choose **Generate suggested checks** below the results to send the saved
+request, observations, and relevant source instructions to OpenAI. The
+server reloads each selected passage and verifies its current approval and
+applicability before generation. Search again if a passage changed. Suggestions
+show citations and limitations alongside the saved report for the current
+session.
 
 ## Knowledge library
 

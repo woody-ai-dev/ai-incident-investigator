@@ -1,8 +1,10 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { searchInvestigationKnowledge, type KnowledgePassage } from "../../api/history";
 import controls from "../../components/FormControls.module.css";
 import { sourceLabel } from "../knowledge/sourceLabel";
 import styles from "./History.module.css";
+
+const KnowledgeSuggestedChecks = lazy(() => import("./KnowledgeSuggestedChecks"));
 
 type Result =
   | { status: "idle" | "loading" }
@@ -81,7 +83,7 @@ export function KnowledgePassageSearch({ investigationId }: { investigationId: s
           <ul className={styles.knowledgePassages}>
             {result.passages.map((passage) => (
               <li key={passage.id}>
-                <details>
+                <details id={`passage-${passage.id}`}>
                   <summary>{passage.section}</summary>
                   <p className={styles.hint}>
                     {passage.title} · Version {passage.version} · {sourceLabel(passage.location)}
@@ -91,6 +93,14 @@ export function KnowledgePassageSearch({ investigationId }: { investigationId: s
               </li>
             ))}
           </ul>
+          {result.passages.length > 0 && (
+            <Suspense fallback={<p role="status">Loading check controls…</p>}>
+              <KnowledgeSuggestedChecks
+                investigationId={investigationId}
+                passages={result.passages}
+              />
+            </Suspense>
+          )}
         </>
       )}
     </>

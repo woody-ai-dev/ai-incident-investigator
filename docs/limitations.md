@@ -51,9 +51,9 @@ original evidence is available for checking each claim. See the
 
 ## CLI RAG limits
 
-- RAG operates through separate CLIs over exported investigation JSON. The HTTP
-  pipeline and UI do not consume its recommendations. Document upload, review UI,
-  indexing jobs and automatic corpus updates are not implemented.
+- The knowledge CLI accepts investigation exports. The saved-report UI can
+  generate suggested checks on demand using its saved observations and current
+  approved passages. Suggestions are displayed for the current session.
 - The reviewed operational corpus is three synthetic `order-service / local`
   runbooks. HTML/PDF reference examples remain draft and reference-only. Source
   review is recorded as Codex-assisted review, not independent human sign-off.
@@ -75,6 +75,6 @@ original evidence is available for checking each claim. See the
 - Structural checks, valid citations and passage coverage do not prove semantic
   support or root cause. The small fixed synthetic evaluations require separate
   review and do not establish production accuracy.
-- Index/search operations can incur embedding charges; recommendation generation
-  is another explicit model call. CLI usage is separate from saved investigation
-  Usage totals. Provider retention and pricing limits continue to apply.
+- Indexing and search can incur embedding charges. Generating suggested checks
+  incurs a separate model call. The Usage dashboard reports persisted
+  investigation analysis. Provider retention and pricing limits apply.

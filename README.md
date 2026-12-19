@@ -15,9 +15,9 @@ reproducible payment-timeout scenario. Reports combine historical log records an
 observations with current application identity and health snapshots. Automated
 remediation is not implemented.
 
-The separate CLI RAG workflow uses reviewed local-demo
-runbooks. It reads investigation exports; document upload and RAG recommendations
-in the web UI are planned for a later version.
+The knowledge library supports document upload and review. Saved investigations
+can search applicable passages and generate cited suggested checks on demand.
+The knowledge CLI supports the same recommendation workflow from report exports.
 
 ## Tech stack
 
@@ -439,8 +439,8 @@ success does not establish business health.
 
 Model output still requires engineering review. Saved history and shareable report
 pages require optional PostgreSQL storage. Without it, the workspace keeps its latest
-report only in memory. Queues, traces, RAG in the investigation API,
-automated fixes, and notifications are not implemented. See
+report only in memory. Suggested knowledge checks are generated on demand for
+saved investigations. See
 [all collection and analysis limits](docs/limitations.md) and the
 [real-model validation record](docs/validation/2026-10-18-analysis-boundaries.md).
 A [knowledge corpus](docs/knowledge.md) supports local Markdown, HTML, and
@@ -495,10 +495,10 @@ runbooks have explicit source reviews. The recommendation CLI and baseline runne
 share evaluated `20 / 20 / 24000` candidate/chunk/byte defaults. See the
 [release notes](docs/releases/v0.3.0.md) and [evaluation record](docs/validation/2026-12-07-rag-budgets.json).
 
-The next UI stage is document upload, extraction preview, versioning, explicit
-review and indexing status. RAG integration into HTTP investigation reports and
-the existing UI is also future work; the current release does not provide either.
-Broader relevance labels and reviewed outputs should guide that integration.
+The current development version has document upload, extraction preview,
+versioning, explicit review, and indexing status. Saved reports can search
+approved knowledge and generate cited checks using the returned passages.
+Broader relevance labels and reviewed outputs should guide further RAG work.
 
 Next work should broaden evaluation on unseen incidents and improve remaining metric
 interpretation errors. Recorded technical passes are not a production-accuracy claim.
