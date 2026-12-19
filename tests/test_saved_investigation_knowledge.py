@@ -2,6 +2,7 @@ import json
 from collections.abc import Sequence
 from contextlib import closing, nullcontext
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
@@ -10,12 +11,18 @@ from fastapi.testclient import TestClient
 
 from ai_incident_investigator.dependencies import get_investigation_store
 from ai_incident_investigator.investigations.records import StoredInvestigation
-from ai_incident_investigator.knowledge import passage_search
+from ai_incident_investigator.knowledge import passage_search, saved_checks
 from ai_incident_investigator.knowledge.corpus import load_knowledge_corpus
 from ai_incident_investigator.knowledge.embeddings import EmbeddingSpec
-from ai_incident_investigator.knowledge.recommendations import InvestigationExport
+from ai_incident_investigator.knowledge.recommendations import (
+    InvestigationExport,
+    KnowledgeCheck,
+    KnowledgeRecommendations,
+)
 from ai_incident_investigator.knowledge.retrieval_chunks import prepare_corpus_chunks
+from ai_incident_investigator.knowledge.retrieval_context import KnowledgeContext
 from ai_incident_investigator.knowledge.vector_index import QdrantKnowledgeIndex
+from ai_incident_investigator.llm.knowledge_recommender import build_input
 
 EXPORT = (
     Path(__file__).resolve().parents[1]
@@ -223,3 +230,90 @@ def test_passage_search_skips_external_clients_without_applicable_documents(
     )
     assert response.status_code == 200
     assert response.json() == []
+
+
+def test_generate_checks_revalidates_passages_before_calling_the_model(
+    app: FastAPI,
+    saved_investigation: StoredInvestigation,
+    catalog: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    approved = {
+        "id": "payment-guide",
+        "title": "Payment timeout guide",
+        "file": "knowledge/payment.md",
+        "document_type": "runbook",
+        "service": "order-service",
+        "environment": "local",
+        "owner": "fixture-owner",
+        "version": 3,
+        "status": "approved",
+        "reviewed_by": "Reviewer",
+    }
+    write_catalog(
+        catalog,
+        approved,
+        {**approved, "id": "reference", "file": "knowledge/reference.md", "applicability": []},
+        {**approved, "id": "other", "file": "knowledge/other.md", "environment": "production"},
+    )
+    for filename in ("payment.md", "reference.md", "other.md"):
+        (catalog.parent / filename).write_text(
+            "# Retained logs\n\nInspect the retained timeout logs.\n", encoding="utf-8"
+        )
+    chunks = {
+        chunk.document.id: chunk.id
+        for chunk in prepare_corpus_chunks(load_knowledge_corpus(catalog.parent.parent))
+    }
+    calls: list[str] = []
+    evidence_id = saved_investigation.report.evidence[0].id
+    recommendation = KnowledgeRecommendations(
+        checks=(
+            KnowledgeCheck(
+                action="Inspect the retained timeout logs.",
+                reason="The report records a timeout.",
+                evidence_ids=(evidence_id,),
+                knowledge_ids=(chunks["payment-guide"],),
+            ),
+        ),
+    )
+
+    class FixtureRecommender:
+        def __init__(self, provider: object, model: str) -> None:
+            assert model == "fixture-model"
+
+        def recommend(
+            self, investigation: InvestigationExport, context: KnowledgeContext
+        ) -> SimpleNamespace:
+            calls.append(build_input(investigation, context))
+            return SimpleNamespace(recommendations=recommendation)
+
+    monkeypatch.setattr(saved_checks, "OpenAI", lambda **kwargs: nullcontext())
+    monkeypatch.setattr(saved_checks, "OpenAIKnowledgeRecommender", FixtureRecommender)
+    client = TestClient(app)
+    report_url = f"/investigations/{saved_investigation.id}"
+    url = f"{report_url}/knowledge-checks"
+    body = {"passage_ids": [chunks["payment-guide"]]}
+    original = client.get(report_url).json()
+
+    assert client.post(url, json=body).status_code == 403
+    assert client.post(url, json=body, headers=SEARCH_HEADERS).status_code == 503
+    monkeypatch.setenv("LLM_ENABLED", "true")
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture-only")
+    monkeypatch.setenv("OPENAI_MODEL", "fixture-model")
+    for passage in (chunks["reference"], chunks["other"], "chunk-" + "f" * 64):
+        response = client.post(url, json={"passage_ids": [passage]}, headers=SEARCH_HEADERS)
+        assert response.status_code == 409
+    assert calls == []
+
+    response = client.post(url, json=body, headers=SEARCH_HEADERS)
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.json() == recommendation.model_dump(mode="json")
+    payload = json.loads(calls[0])
+    assert payload["evidence"] == original["report"]["evidence"]
+    assert payload["knowledge_context"]["chunks"][0]["knowledge_id"] == chunks["payment-guide"]
+    assert client.get(report_url).json() == original
+
+    (catalog.parent / "payment.md").write_text("# Revised guide", encoding="utf-8")
+    assert client.post(url, json=body, headers=SEARCH_HEADERS).status_code == 409
+    assert len(calls) == 1

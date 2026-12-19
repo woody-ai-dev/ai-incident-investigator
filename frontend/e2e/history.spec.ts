@@ -34,8 +34,10 @@ test("checks applicable knowledge on demand and keeps the saved report visible",
   expect(knowledgeReads).toBe(2);
 });
 
-test("searches approved passages only on submit and shows their source", async ({ page }) => {
+test("searches approved passages and generates cited checks only on demand", async ({ page }) => {
   let searches = 0;
+  let generations = 0;
+  const passageId = `chunk-${"a".repeat(64)}`;
   await page.route(`**/api/investigations/${savedId}`, (route) =>
     route.fulfill({ json: savedInvestigation }),
   );
@@ -52,7 +54,7 @@ test("searches approved passages only on submit and shows their source", async (
     return route.fulfill({
       json: [
         {
-          id: `chunk-${"a".repeat(64)}`,
+          id: passageId,
           document_id: "payment-guide",
           title: "Payment timeout guide",
           version: 3,
@@ -63,6 +65,24 @@ test("searches approved passages only on submit and shows their source", async (
       ],
     });
   });
+  await page.route(`**/api/investigations/${savedId}/knowledge-checks`, (route) => {
+    generations += 1;
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON()).toEqual({ passage_ids: [passageId] });
+    return route.fulfill({
+      json: {
+        checks: [
+          {
+            action: "Inspect retained timeout logs.",
+            reason: "The report records a timeout.",
+            evidence_ids: [],
+            knowledge_ids: [passageId],
+          },
+        ],
+        limitations: ["The report lacks configuration records."],
+      },
+    });
+  });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/investigations/${savedId}`);
   await page.getByText("Applicable knowledge", { exact: true }).click();
@@ -71,9 +91,16 @@ test("searches approved passages only on submit and shows their source", async (
   await page.getByRole("textbox", { name: "Search query" }).fill("  timeout  ");
   expect(searches).toBe(0);
   await submit.click();
-  await page.getByText("Retained logs", { exact: true }).click();
-  await expect(page.getByText(/Version 3 · Lines 3–4/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Generate suggested checks" })).toBeVisible();
+  expect(generations).toBe(0);
+  await page.getByRole("button", { name: "Generate suggested checks" }).click();
+  await expect(page.getByText("Inspect retained timeout logs.", { exact: true })).toBeVisible();
+  await expect(page.getByText("The report lacks configuration records.")).toBeVisible();
+  await page.getByRole("link", { name: /Payment timeout guide · Version 3 · Lines 3–4/ }).click();
   await expect(page.getByText(/<img src=x>/)).toBeVisible();
+  await page.getByText("Retained logs", { exact: true }).click();
+  await expect(page.getByText(/<img src=x>/)).toBeHidden();
+  expect(generations).toBe(1);
   expect(searches).toBe(1);
 });
 

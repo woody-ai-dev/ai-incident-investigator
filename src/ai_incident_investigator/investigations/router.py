@@ -3,7 +3,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, field_validator
 
 from ai_incident_investigator.dependencies import (
     get_actuator_collector,
@@ -36,10 +36,16 @@ from ai_incident_investigator.knowledge.passage_search import (
 from ai_incident_investigator.knowledge.recommendations import (
     DEFAULT_RECOMMENDATION_LIMIT,
     InvestigationExport,
+    KnowledgeRecommendations,
 )
 from ai_incident_investigator.knowledge.retrieval_chunks import ChunkingError
-from ai_incident_investigator.knowledge.retrieval_context import ContextError
+from ai_incident_investigator.knowledge.retrieval_context import ChunkId, ContextError
+from ai_incident_investigator.knowledge.saved_checks import (
+    SelectedPassagesUnavailable,
+    generate_saved_knowledge_checks,
+)
 from ai_incident_investigator.knowledge.vector_index import KnowledgeIndexError, SearchRequest
+from ai_incident_investigator.llm.knowledge_recommender import RecommendationError
 from ai_incident_investigator.settings import Settings, get_settings
 from ai_incident_investigator.sources.context import ActuatorCollector
 from ai_incident_investigator.sources.metrics import MetricsCollector
@@ -56,6 +62,17 @@ class ApplicableKnowledgeDocument(KnowledgeModel):
 
 class KnowledgePassageQuery(KnowledgeModel):
     query: Annotated[str, Field(min_length=1, max_length=4000)]
+
+
+class KnowledgeCheckRequest(KnowledgeModel):
+    passage_ids: Annotated[tuple[ChunkId, ...], Field(min_length=1, max_length=20)]
+
+    @field_validator("passage_ids")
+    @classmethod
+    def unique_passages(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if len(set(value)) != len(value):
+            raise ValueError("Passage IDs must be unique")
+        return value
 
 
 @router.post(
@@ -225,3 +242,42 @@ def search_investigation_knowledge(
         ) from None
     response.headers["Cache-Control"] = "no-store"
     return passages
+
+
+@router.post(
+    "/{investigation_id}/knowledge-checks",
+    summary="Generate cited checks from selected knowledge passages",
+)
+def suggest_investigation_knowledge_checks(
+    body: KnowledgeCheckRequest,
+    request: Request,
+    record: Annotated[StoredInvestigation, Depends(get_investigation)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    response: Response,
+) -> KnowledgeRecommendations:
+    if request.headers.get("X-Requested-With") != "XMLHttpRequest":
+        raise HTTPException(status_code=403, detail="Generation requires X-Requested-With.")
+    if settings.knowledge_root is None:
+        raise HTTPException(status_code=503, detail="Knowledge library is not configured.")
+    if not settings.llm_enabled or settings.openai_api_key is None:
+        raise HTTPException(status_code=503, detail="Enable LLM_ENABLED to generate checks.")
+
+    investigation = _export_saved_investigation(record)
+    try:
+        result = generate_saved_knowledge_checks(
+            settings.knowledge_root,
+            investigation,
+            body.passage_ids,
+            api_key=settings.openai_api_key,
+            model=settings.openai_model,
+        )
+    except SelectedPassagesUnavailable as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    except RecommendationError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from None
+    except (CorpusError, ChunkingError, ValidationError):
+        raise HTTPException(
+            status_code=503, detail="Could not prepare the approved knowledge for generation."
+        ) from None
+    response.headers["Cache-Control"] = "no-store"
+    return result

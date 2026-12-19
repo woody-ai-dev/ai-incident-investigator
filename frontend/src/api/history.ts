@@ -44,8 +44,9 @@ const applicableKnowledgeSchema = z
   )
   .max(100);
 const errorDetailSchema = z.object({ detail: z.string() });
+const knowledgePassageId = z.string().regex(/^chunk-[a-f0-9]{64}$/);
 const knowledgePassageSchema = z.strictObject({
-  id: z.string().regex(/^chunk-[a-f0-9]{64}$/),
+  id: knowledgePassageId,
   document_id: identifier,
   title: z.string().min(1).max(200),
   version: z.number().int().positive(),
@@ -55,6 +56,20 @@ const knowledgePassageSchema = z.strictObject({
 });
 const knowledgePassagesSchema = z.array(knowledgePassageSchema).max(20);
 export type KnowledgePassage = z.infer<typeof knowledgePassageSchema>;
+const knowledgeRecommendationsSchema = z.strictObject({
+  checks: z
+    .array(
+      z.strictObject({
+        action: reportText,
+        reason: reportText,
+        evidence_ids: z.array(identifier).max(10),
+        knowledge_ids: z.array(knowledgePassageId).min(1).max(5),
+      }),
+    )
+    .max(5),
+  limitations: z.array(reportText).max(5),
+});
+export type KnowledgeRecommendations = z.infer<typeof knowledgeRecommendationsSchema>;
 
 async function requestHistory<T>(
   path: string,
@@ -114,20 +129,43 @@ export function getInvestigationKnowledge(id: string, signal: AbortSignal) {
   );
 }
 
+function knowledgePost(body: object): RequestInit {
+  return {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      "X-Requested-With": "XMLHttpRequest",
+    },
+    body: JSON.stringify(body),
+  };
+}
+
 export function searchInvestigationKnowledge(id: string, query: string, signal: AbortSignal) {
   return requestHistory(
     `/api/investigations/${encodeURIComponent(id)}/knowledge-passages/search`,
     knowledgePassagesSchema,
     signal,
     "Could not search knowledge passages.",
-    {
-      method: "POST",
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
-        "X-Requested-With": "XMLHttpRequest",
-      },
-      body: JSON.stringify({ query }),
-    },
+    knowledgePost({ query }),
   );
+}
+
+export async function generateInvestigationKnowledgeChecks(
+  id: string,
+  passageIds: string[],
+  signal: AbortSignal,
+): Promise<KnowledgeRecommendations> {
+  const result = await requestHistory(
+    `/api/investigations/${encodeURIComponent(id)}/knowledge-checks`,
+    knowledgeRecommendationsSchema,
+    signal,
+    "Could not generate suggested checks.",
+    knowledgePost({ passage_ids: passageIds }),
+  );
+  const available = new Set(passageIds);
+  if (result.checks.some((check) => check.knowledge_ids.some((id) => !available.has(id)))) {
+    throw new ApiError("The API returned a citation outside the search results.");
+  }
+  return result;
 }

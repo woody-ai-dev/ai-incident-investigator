@@ -211,6 +211,17 @@
   white-space: pre-wrap;
   font-size: 13px;
 }
+.knowledgeChecks,
+.knowledgeCitations {
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+.knowledgeChecks > li + li {
+  margin-top: 16px;
+}
+.knowledgeChecks p {
+  margin: 4px 0 8px;
+}
 @media (max-width: 600px) {
   .filters,
   .metadata {
