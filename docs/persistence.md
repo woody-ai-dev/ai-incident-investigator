@@ -38,6 +38,10 @@ not create tables at startup. A configured but unavailable or unmigrated databas
 prevents startup. Without `DATABASE_URL`, the original nonpersistent demo remains
 available.
 
+Migration `0004_saved_knowledge_checks` adds storage for the latest successful
+set of suggested checks and its cited excerpts. Apply `alembic upgrade head`
+before starting the updated backend against an existing database.
+
 ## API contract
 
 `POST /investigations` keeps its existing `InvestigationReport` JSON response. When
@@ -53,6 +57,11 @@ collection-and-analysis duration in milliseconds, configured model, and SHA-256 
 configured system prompt. Duration excludes persistence and dependency initialization.
 Model and prompt fields describe configuration, not proof of an API request or the
 provider's actual returned model. Token usage and cost accounting are separate features.
+
+`GET /investigations/{investigation_id}/knowledge-checks` reads the latest result
+and its cited excerpts. It returns `null` for an investigation with no saved
+suggestions. A successful generation stores the result alongside the original
+report in a single database update.
 
 The HTTP route calls the application workflow `execute_investigation()`. The workflow
 first calls the core `investigate()` pipeline, then saves the completed snapshot through

@@ -1,20 +1,39 @@
-import { useCallback, useState } from "react";
+import { lazy, Suspense, useCallback, useState } from "react";
 import { getInvestigationKnowledge } from "../../api/history";
 import styles from "./History.module.css";
 import { KnowledgePassageSearch } from "./KnowledgePassageSearch";
 import { useReadResource } from "./useReadResource";
 
+const SavedSuggestedChecks = lazy(() => import("./SavedSuggestedChecks"));
+
 export function ApplicableKnowledge({ investigationId }: { investigationId: string }) {
   const [open, setOpen] = useState(false);
+  const [revision, setRevision] = useState(0);
   return (
     <details className={styles.card} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary className={styles.knowledgeSummary}>Applicable knowledge</summary>
-      {open && <KnowledgeDocuments investigationId={investigationId} />}
+      {open && (
+        <>
+          <KnowledgeDocuments
+            investigationId={investigationId}
+            onChecksSaved={() => setRevision((value) => value + 1)}
+          />
+          <Suspense fallback={<p role="status">Loading saved suggested checks…</p>}>
+            <SavedSuggestedChecks investigationId={investigationId} revision={revision} />
+          </Suspense>
+        </>
+      )}
     </details>
   );
 }
 
-function KnowledgeDocuments({ investigationId }: { investigationId: string }) {
+function KnowledgeDocuments({
+  investigationId,
+  onChecksSaved,
+}: {
+  investigationId: string;
+  onChecksSaved: () => void;
+}) {
   const load = useCallback(
     (signal: AbortSignal) => getInvestigationKnowledge(investigationId, signal),
     [investigationId],
@@ -47,7 +66,7 @@ function KnowledgeDocuments({ investigationId }: { investigationId: string }) {
           </li>
         ))}
       </ul>
-      <KnowledgePassageSearch investigationId={investigationId} />
+      <KnowledgePassageSearch investigationId={investigationId} onChecksSaved={onChecksSaved} />
     </>
   );
 }

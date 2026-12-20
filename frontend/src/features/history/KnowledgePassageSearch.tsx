@@ -11,7 +11,13 @@ type Result =
   | { status: "error"; message: string }
   | { status: "success"; passages: KnowledgePassage[] };
 
-export function KnowledgePassageSearch({ investigationId }: { investigationId: string }) {
+export function KnowledgePassageSearch({
+  investigationId,
+  onChecksSaved,
+}: {
+  investigationId: string;
+  onChecksSaved: () => void;
+}) {
   const id = useId();
   const active = useRef<AbortController | null>(null);
   const [query, setQuery] = useState("");
@@ -83,7 +89,7 @@ export function KnowledgePassageSearch({ investigationId }: { investigationId: s
           <ul className={styles.knowledgePassages}>
             {result.passages.map((passage) => (
               <li key={passage.id}>
-                <details id={`passage-${passage.id}`}>
+                <details>
                   <summary>{passage.section}</summary>
                   <p className={styles.hint}>
                     {passage.title} · Version {passage.version} · {sourceLabel(passage.location)}
@@ -98,6 +104,7 @@ export function KnowledgePassageSearch({ investigationId }: { investigationId: s
               <KnowledgeSuggestedChecks
                 investigationId={investigationId}
                 passages={result.passages}
+                onChecksSaved={onChecksSaved}
               />
             </Suspense>
           )}

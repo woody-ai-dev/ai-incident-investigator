@@ -1,37 +1,24 @@
 from pathlib import Path
 
 from openai import OpenAI
-from pydantic import ConfigDict, SecretStr
+from pydantic import SecretStr
 
 from ai_incident_investigator.knowledge.applicability import applicable_document_ids
 from ai_incident_investigator.knowledge.corpus import load_knowledge_corpus
-from ai_incident_investigator.knowledge.documents import SourceLocation
 from ai_incident_investigator.knowledge.embeddings import OpenAIEmbedder
 from ai_incident_investigator.knowledge.index_status import connect_to_knowledge_index
-from ai_incident_investigator.knowledge.models import Identifier, KnowledgeModel, NonEmptyText
 from ai_incident_investigator.knowledge.recommendations import (
     DEFAULT_RECOMMENDATION_CONTEXT_POLICY,
     InvestigationExport,
+    KnowledgePassage,
 )
 from ai_incident_investigator.knowledge.retrieval_chunks import prepare_corpus_chunks
-from ai_incident_investigator.knowledge.retrieval_context import ChunkId, assemble_context
+from ai_incident_investigator.knowledge.retrieval_context import assemble_context
 from ai_incident_investigator.knowledge.vector_index import QdrantKnowledgeIndex, SearchRequest
 
 
 class PassageSearchDisabled(RuntimeError):
     """Query embeddings are disabled for HTTP requests."""
-
-
-class KnowledgePassage(KnowledgeModel):
-    model_config = ConfigDict(str_strip_whitespace=False)
-
-    id: ChunkId
-    document_id: Identifier
-    title: NonEmptyText
-    version: int
-    section: str
-    content: str
-    location: SourceLocation
 
 
 def find_investigation_passages(
@@ -69,15 +56,4 @@ def find_investigation_passages(
         hits = index.search(chunks, request, document_ids=applicable)
 
     assembly = assemble_context(request, hits, policy=DEFAULT_RECOMMENDATION_CONTEXT_POLICY)
-    return tuple(
-        KnowledgePassage(
-            id=hit.chunk.id,
-            document_id=hit.chunk.document.id,
-            title=hit.chunk.document.title,
-            version=hit.chunk.document.version,
-            section=hit.chunk.section,
-            content=hit.chunk.content,
-            location=hit.chunk.source.location,
-        )
-        for hit in assembly.context.chunks
-    )
+    return tuple(KnowledgePassage.from_chunk(hit.chunk) for hit in assembly.context.chunks)

@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from pydantic import ValidationError
-from sqlalchemy import Engine, and_, or_, select
+from sqlalchemy import Engine, and_, or_, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -14,6 +14,7 @@ from ai_incident_investigator.investigations.history import (
 )
 from ai_incident_investigator.investigations.ports import StorageError
 from ai_incident_investigator.investigations.records import StoredInvestigation
+from ai_incident_investigator.knowledge.recommendations import SavedKnowledgeChecks
 from ai_incident_investigator.storage.models import InvestigationRow, LLMUsageRow
 
 
@@ -24,7 +25,9 @@ class SqlAlchemyInvestigationStore:
     def check_ready(self) -> None:
         try:
             with self._sessions() as session:
-                session.execute(select(InvestigationRow).limit(0))
+                session.execute(
+                    select(InvestigationRow, InvestigationRow.knowledge_checks_payload).limit(0)
+                )
                 session.execute(select(LLMUsageRow).limit(0))
         except SQLAlchemyError as exc:
             raise StorageError("Investigation storage is unavailable or not migrated") from exc
@@ -91,6 +94,32 @@ class SqlAlchemyInvestigationStore:
                 )
         except (SQLAlchemyError, ValidationError) as exc:
             raise StorageError("Investigation could not be loaded") from exc
+
+    def get_knowledge_checks(self, investigation_id: UUID) -> SavedKnowledgeChecks | None:
+        try:
+            with self._sessions() as session:
+                payload = session.scalar(
+                    select(InvestigationRow.knowledge_checks_payload).where(
+                        InvestigationRow.id == investigation_id
+                    )
+                )
+                return SavedKnowledgeChecks.model_validate(payload) if payload is not None else None
+        except (SQLAlchemyError, ValidationError) as exc:
+            raise StorageError("Saved knowledge checks could not be loaded") from exc
+
+    def save_knowledge_checks(self, investigation_id: UUID, checks: SavedKnowledgeChecks) -> None:
+        try:
+            with self._sessions.begin() as session:
+                updated = session.scalar(
+                    update(InvestigationRow)
+                    .where(InvestigationRow.id == investigation_id)
+                    .values(knowledge_checks_payload=checks.model_dump(mode="json"))
+                    .returning(InvestigationRow.id)
+                )
+                if updated is None:
+                    raise StorageError("Investigation no longer exists")
+        except SQLAlchemyError as exc:
+            raise StorageError("Knowledge checks could not be saved") from exc
 
     def list_investigations(self, query: InvestigationQuery) -> InvestigationPage:
         # Project small fields only: evidence and full report JSON never enter the list response.

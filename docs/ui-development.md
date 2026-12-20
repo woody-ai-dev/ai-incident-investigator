@@ -120,9 +120,10 @@ rules to the saved observations locally.
 Choose **Generate suggested checks** below the results to send the saved
 request, observations, and relevant source instructions to OpenAI. The
 server reloads each selected passage and verifies its current approval and
-applicability before generation. Search again if a passage changed. Suggestions
-show citations and limitations alongside the saved report for the current
-session.
+applicability before generation. Search again if a passage changed. The latest
+successful result appears under **Saved suggested checks**. It includes the
+cited excerpts and their document versions as they were when the checks were
+generated. Reopening the panel loads the stored result from PostgreSQL.
 
 ## Knowledge library
 

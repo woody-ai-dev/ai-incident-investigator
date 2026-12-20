@@ -1,6 +1,7 @@
+from datetime import UTC, datetime
 from typing import Annotated, Literal, Self
 
-from pydantic import Field, model_validator
+from pydantic import AwareDatetime, ConfigDict, Field, model_validator
 
 from ai_incident_investigator.investigations.reports import (
     Identifier,
@@ -8,8 +9,11 @@ from ai_incident_investigator.investigations.reports import (
     ReportText,
 )
 from ai_incident_investigator.investigations.schemas import InvestigationRequest
+from ai_incident_investigator.knowledge.documents import SourceLocation
 from ai_incident_investigator.knowledge.embeddings import EmbeddingSpec
-from ai_incident_investigator.knowledge.models import KnowledgeModel
+from ai_incident_investigator.knowledge.models import Identifier as KnowledgeIdentifier
+from ai_incident_investigator.knowledge.models import KnowledgeModel, NonEmptyText
+from ai_incident_investigator.knowledge.retrieval_chunks import RetrievalChunk
 from ai_incident_investigator.knowledge.retrieval_context import (
     ChunkId,
     ContextAssembly,
@@ -62,6 +66,49 @@ class KnowledgeRecommendations(KnowledgeModel):
     def validate_abstention(self) -> Self:
         if not self.checks and not self.limitations:
             raise ValueError("An empty recommendation set requires an explanation")
+        return self
+
+
+class KnowledgePassage(KnowledgeModel):
+    model_config = ConfigDict(str_strip_whitespace=False)
+
+    id: ChunkId
+    document_id: KnowledgeIdentifier
+    title: NonEmptyText
+    version: int = Field(ge=1)
+    section: str
+    content: str
+    location: SourceLocation
+
+    @classmethod
+    def from_chunk(cls, chunk: RetrievalChunk) -> Self:
+        return cls(
+            id=chunk.id,
+            document_id=chunk.document.id,
+            title=chunk.document.title,
+            version=chunk.document.version,
+            section=chunk.section,
+            content=chunk.content,
+            location=chunk.source.location,
+        )
+
+
+class SavedKnowledgeChecks(KnowledgeModel):
+    schema_version: Literal[1] = 1
+    generated_at: AwareDatetime = Field(default_factory=lambda: datetime.now(UTC))
+    configured_model: str = Field(min_length=1)
+    recommendations: KnowledgeRecommendations
+    passages: tuple[KnowledgePassage, ...] = Field(max_length=20)
+
+    @model_validator(mode="after")
+    def validate_citations(self) -> Self:
+        cited = {
+            identifier
+            for check in self.recommendations.checks
+            for identifier in check.knowledge_ids
+        }
+        if len(self.passages) != len(cited) or {passage.id for passage in self.passages} != cited:
+            raise ValueError("Saved passages must identify each cited passage exactly once")
         return self
 
 
