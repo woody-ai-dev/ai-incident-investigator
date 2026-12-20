@@ -8,7 +8,8 @@ from ai_incident_investigator.knowledge.corpus import load_knowledge_corpus
 from ai_incident_investigator.knowledge.recommendations import (
     DEFAULT_RECOMMENDATION_CONTEXT_POLICY,
     InvestigationExport,
-    KnowledgeRecommendations,
+    KnowledgePassage,
+    SavedKnowledgeChecks,
 )
 from ai_incident_investigator.knowledge.retrieval_chunks import prepare_corpus_chunks
 from ai_incident_investigator.knowledge.retrieval_context import KnowledgeContext
@@ -27,7 +28,7 @@ def generate_saved_knowledge_checks(
     *,
     api_key: SecretStr,
     model: str,
-) -> KnowledgeRecommendations:
+) -> SavedKnowledgeChecks:
     request = investigation.request
     scoped_documents = tuple(
         document
@@ -63,4 +64,15 @@ def generate_saved_knowledge_checks(
         max_retries=0,
     ) as provider:
         result = OpenAIKnowledgeRecommender(provider, model).recommend(investigation, context)
-    return result.recommendations
+    cited = {
+        passage_id for check in result.recommendations.checks for passage_id in check.knowledge_ids
+    }
+    return SavedKnowledgeChecks(
+        configured_model=model,
+        recommendations=result.recommendations,
+        passages=tuple(
+            KnowledgePassage.from_chunk(hit.chunk)
+            for hit in context.chunks
+            if hit.chunk.id in cited
+        ),
+    )

@@ -70,6 +70,22 @@ const knowledgeRecommendationsSchema = z.strictObject({
   limitations: z.array(reportText).max(5),
 });
 export type KnowledgeRecommendations = z.infer<typeof knowledgeRecommendationsSchema>;
+const savedKnowledgeChecksSchema = z.strictObject({
+  schema_version: z.literal(1),
+  generated_at: timestamp,
+  configured_model: z.string().min(1),
+  recommendations: knowledgeRecommendationsSchema,
+  passages: knowledgePassagesSchema,
+});
+
+export function getSavedKnowledgeChecks(id: string, signal: AbortSignal) {
+  return requestHistory(
+    `/api/investigations/${encodeURIComponent(id)}/knowledge-checks`,
+    savedKnowledgeChecksSchema.nullable(),
+    signal,
+    "Could not load saved suggested checks.",
+  );
+}
 
 async function requestHistory<T>(
   path: string,

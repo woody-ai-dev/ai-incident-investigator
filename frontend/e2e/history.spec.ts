@@ -8,6 +8,9 @@ test("checks applicable knowledge on demand and keeps the saved report visible",
   await page.route(`**/api/investigations/${savedId}`, (route) =>
     route.fulfill({ json: savedInvestigation }),
   );
+  await page.route(`**/api/investigations/${savedId}/knowledge-checks`, (route) =>
+    route.fulfill({ body: "null", contentType: "application/json" }),
+  );
   await page.route(`**/api/investigations/${savedId}/knowledge-documents`, (route) => {
     expect(route.request().method()).toBe("GET");
     knowledgeReads++;
@@ -34,54 +37,65 @@ test("checks applicable knowledge on demand and keeps the saved report visible",
   expect(knowledgeReads).toBe(2);
 });
 
-test("searches approved passages and generates cited checks only on demand", async ({ page }) => {
+test("restores saved checks and their citations after reload", async ({ page }) => {
   let searches = 0;
   let generations = 0;
   const passageId = `chunk-${"a".repeat(64)}`;
+  const passage = {
+    id: passageId,
+    document_id: "payment-guide",
+    title: "Payment timeout guide",
+    version: 3,
+    section: "Retained logs",
+    content: "<img src=x>\nInspect the timeout logs.",
+    location: { kind: "markdown", start_line: 3, end_line: 4 },
+  };
+  const recommendations = {
+    checks: [
+      {
+        action: "Inspect retained timeout logs.",
+        reason: "The report records a timeout.",
+        evidence_ids: [],
+        knowledge_ids: [passageId],
+      },
+    ],
+    limitations: ["The report lacks configuration records."],
+  };
   await page.route(`**/api/investigations/${savedId}`, (route) =>
     route.fulfill({ json: savedInvestigation }),
   );
   await page.route(`**/api/investigations/${savedId}/knowledge-documents`, (route) =>
-    route.fulfill({
-      json: [{ id: "payment-guide", title: "Payment timeout guide", version: 3 }],
-    }),
+    generations > 0
+      ? route.fulfill({ status: 503, json: { detail: "Knowledge catalog is unavailable." } })
+      : route.fulfill({
+          json: [{ id: "payment-guide", title: "Payment timeout guide", version: 3 }],
+        }),
   );
   await page.route(`**/api/investigations/${savedId}/knowledge-passages/search`, (route) => {
     searches += 1;
     expect(route.request().method()).toBe("POST");
     expect(route.request().headers()["x-requested-with"]).toBe("XMLHttpRequest");
     expect(route.request().postDataJSON()).toEqual({ query: "timeout" });
-    return route.fulfill({
-      json: [
-        {
-          id: passageId,
-          document_id: "payment-guide",
-          title: "Payment timeout guide",
-          version: 3,
-          section: "Retained logs",
-          content: "<img src=x>\nInspect the timeout logs.",
-          location: { kind: "markdown", start_line: 3, end_line: 4 },
-        },
-      ],
-    });
+    return route.fulfill({ json: [passage] });
   });
   await page.route(`**/api/investigations/${savedId}/knowledge-checks`, (route) => {
+    if (route.request().method() === "GET") {
+      return generations > 0
+        ? route.fulfill({
+            json: {
+              schema_version: 1,
+              generated_at: "2026-12-19T10:00:00Z",
+              configured_model: "fixture-model",
+              recommendations,
+              passages: [passage],
+            },
+          })
+        : route.fulfill({ body: "null", contentType: "application/json" });
+    }
     generations += 1;
     expect(route.request().method()).toBe("POST");
     expect(route.request().postDataJSON()).toEqual({ passage_ids: [passageId] });
-    return route.fulfill({
-      json: {
-        checks: [
-          {
-            action: "Inspect retained timeout logs.",
-            reason: "The report records a timeout.",
-            evidence_ids: [],
-            knowledge_ids: [passageId],
-          },
-        ],
-        limitations: ["The report lacks configuration records."],
-      },
-    });
+    return route.fulfill({ json: recommendations });
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/investigations/${savedId}`);
@@ -94,12 +108,14 @@ test("searches approved passages and generates cited checks only on demand", asy
   await expect(page.getByRole("button", { name: "Generate suggested checks" })).toBeVisible();
   expect(generations).toBe(0);
   await page.getByRole("button", { name: "Generate suggested checks" }).click();
-  await expect(page.getByText("Inspect retained timeout logs.", { exact: true })).toBeVisible();
-  await expect(page.getByText("The report lacks configuration records.")).toBeVisible();
-  await page.getByRole("link", { name: /Payment timeout guide · Version 3 · Lines 3–4/ }).click();
-  await expect(page.getByText(/<img src=x>/)).toBeVisible();
-  await page.getByText("Retained logs", { exact: true }).click();
-  await expect(page.getByText(/<img src=x>/)).toBeHidden();
+  const saved = page.getByRole("region", { name: "Saved suggested checks" });
+  await expect(saved.getByText("Inspect retained timeout logs.", { exact: true })).toBeVisible();
+  await expect(saved.getByText("The report lacks configuration records.")).toBeVisible();
+  await page.reload();
+  await page.getByText("Applicable knowledge", { exact: true }).click();
+  await expect(page.getByRole("alert")).toHaveText("Knowledge catalog is unavailable.");
+  await saved.getByText(/Payment timeout guide · Version 3 · Lines 3–4/).click();
+  await expect(saved.getByText(/<img src=x>/)).toBeVisible();
   expect(generations).toBe(1);
   expect(searches).toBe(1);
 });

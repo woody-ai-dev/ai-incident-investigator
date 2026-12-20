@@ -11,6 +11,13 @@ from ai_incident_investigator.investigations.ports import StorageError
 from ai_incident_investigator.investigations.records import StoredInvestigation
 from ai_incident_investigator.investigations.schemas import InvestigationRequest
 from ai_incident_investigator.investigations.service import investigate
+from ai_incident_investigator.knowledge.documents import MarkdownLocation
+from ai_incident_investigator.knowledge.recommendations import (
+    KnowledgeCheck,
+    KnowledgePassage,
+    KnowledgeRecommendations,
+    SavedKnowledgeChecks,
+)
 from ai_incident_investigator.storage.models import InvestigationRow
 from ai_incident_investigator.storage.repository import SqlAlchemyInvestigationStore
 
@@ -52,6 +59,45 @@ def test_snapshot_round_trip(storage_engine: Engine, record: StoredInvestigation
 
 def test_missing_id_returns_none(storage_engine: Engine) -> None:
     assert SqlAlchemyInvestigationStore(storage_engine).get(uuid4()) is None
+
+
+def test_latest_knowledge_checks_round_trip_separately_from_report(
+    storage_engine: Engine, record: StoredInvestigation
+) -> None:
+    store = SqlAlchemyInvestigationStore(storage_engine)
+    store.save(record)
+    assert store.get_knowledge_checks(record.id) is None
+    passage = KnowledgePassage(
+        id="chunk-" + "a" * 64,
+        document_id="payment-guide",
+        title="Payment timeout guide",
+        version=3,
+        section="Retained logs",
+        content="Inspect the retained logs.\n",
+        location=MarkdownLocation(start_line=1, end_line=3),
+    )
+    for model in ("first-model", "latest-model"):
+        checks = SavedKnowledgeChecks(
+            configured_model=model,
+            recommendations=KnowledgeRecommendations(
+                checks=(
+                    KnowledgeCheck(
+                        action="Inspect the retained logs.",
+                        reason="The report records a timeout.",
+                        knowledge_ids=(passage.id,),
+                    ),
+                )
+            ),
+            passages=(passage,),
+        )
+        store.save_knowledge_checks(record.id, checks)
+        reopened = SqlAlchemyInvestigationStore(storage_engine)
+        assert reopened.get_knowledge_checks(record.id) == checks
+        assert reopened.get(record.id) == record
+
+    with pytest.raises(StorageError, match="no longer exists"):
+        store.save_knowledge_checks(uuid4(), checks)
+    assert store.get_knowledge_checks(record.id) == checks
 
 
 def test_incomplete_schema_is_not_ready(storage_engine: Engine) -> None:

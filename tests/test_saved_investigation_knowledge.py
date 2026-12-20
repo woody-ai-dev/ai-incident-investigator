@@ -18,6 +18,7 @@ from ai_incident_investigator.knowledge.recommendations import (
     InvestigationExport,
     KnowledgeCheck,
     KnowledgeRecommendations,
+    SavedKnowledgeChecks,
 )
 from ai_incident_investigator.knowledge.retrieval_chunks import prepare_corpus_chunks
 from ai_incident_investigator.knowledge.retrieval_context import KnowledgeContext
@@ -36,11 +37,24 @@ def saved_investigation(app: FastAPI) -> StoredInvestigation:
     export = InvestigationExport.model_validate_json(EXPORT.read_bytes())
     record = StoredInvestigation(duration_ms=50, request=export.request, report=export.report)
 
-    class ReadOnlyStore:
+    class FixtureStore:
+        checks: SavedKnowledgeChecks | None = None
+
         def get(self, investigation_id: UUID) -> StoredInvestigation | None:
             return record if investigation_id == record.id else None
 
-    app.dependency_overrides[get_investigation_store] = ReadOnlyStore
+        def get_knowledge_checks(self, investigation_id: UUID) -> SavedKnowledgeChecks | None:
+            assert investigation_id == record.id
+            return self.checks
+
+        def save_knowledge_checks(
+            self, investigation_id: UUID, checks: SavedKnowledgeChecks
+        ) -> None:
+            assert investigation_id == record.id
+            self.checks = checks
+
+    store = FixtureStore()
+    app.dependency_overrides[get_investigation_store] = lambda: store
     return record
 
 
@@ -295,6 +309,7 @@ def test_generate_checks_revalidates_passages_before_calling_the_model(
     body = {"passage_ids": [chunks["payment-guide"]]}
     original = client.get(report_url).json()
 
+    assert client.get(url).json() is None
     assert client.post(url, json=body).status_code == 403
     assert client.post(url, json=body, headers=SEARCH_HEADERS).status_code == 503
     monkeypatch.setenv("LLM_ENABLED", "true")
@@ -317,3 +332,12 @@ def test_generate_checks_revalidates_passages_before_calling_the_model(
     (catalog.parent / "payment.md").write_text("# Revised guide", encoding="utf-8")
     assert client.post(url, json=body, headers=SEARCH_HEADERS).status_code == 409
     assert len(calls) == 1
+    monkeypatch.delenv("KNOWLEDGE_ROOT")
+    monkeypatch.setenv("LLM_ENABLED", "false")
+    snapshot = client.get(url)
+    assert snapshot.status_code == 200
+    assert snapshot.headers["Cache-Control"] == "no-store"
+    assert snapshot.json()["recommendations"] == recommendation.model_dump(mode="json")
+    (passage,) = snapshot.json()["passages"]
+    assert passage["version"] == 3
+    assert "Inspect the retained timeout logs." in passage["content"]

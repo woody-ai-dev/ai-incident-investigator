@@ -29,14 +29,15 @@ from ai_incident_investigator.knowledge.index_status import IndexStatusUnavailab
 from ai_incident_investigator.knowledge.loader import CorpusError
 from ai_incident_investigator.knowledge.models import Identifier, KnowledgeModel, NonEmptyText
 from ai_incident_investigator.knowledge.passage_search import (
-    KnowledgePassage,
     PassageSearchDisabled,
     find_investigation_passages,
 )
 from ai_incident_investigator.knowledge.recommendations import (
     DEFAULT_RECOMMENDATION_LIMIT,
     InvestigationExport,
+    KnowledgePassage,
     KnowledgeRecommendations,
+    SavedKnowledgeChecks,
 )
 from ai_incident_investigator.knowledge.retrieval_chunks import ChunkingError
 from ai_incident_investigator.knowledge.retrieval_context import ChunkId, ContextError
@@ -253,6 +254,7 @@ def suggest_investigation_knowledge_checks(
     request: Request,
     record: Annotated[StoredInvestigation, Depends(get_investigation)],
     settings: Annotated[Settings, Depends(get_settings)],
+    store: Annotated[InvestigationStore | None, Depends(get_investigation_store)],
     response: Response,
 ) -> KnowledgeRecommendations:
     if request.headers.get("X-Requested-With") != "XMLHttpRequest":
@@ -261,6 +263,8 @@ def suggest_investigation_knowledge_checks(
         raise HTTPException(status_code=503, detail="Knowledge library is not configured.")
     if not settings.llm_enabled or settings.openai_api_key is None:
         raise HTTPException(status_code=503, detail="Enable LLM_ENABLED to generate checks.")
+    if store is None:
+        raise HTTPException(status_code=503, detail="Investigation storage is not configured.")
 
     investigation = _export_saved_investigation(record)
     try:
@@ -278,6 +282,30 @@ def suggest_investigation_knowledge_checks(
     except (CorpusError, ChunkingError, ValidationError):
         raise HTTPException(
             status_code=503, detail="Could not prepare the approved knowledge for generation."
+        ) from None
+    try:
+        store.save_knowledge_checks(record.id, result)
+    except StorageError:
+        raise HTTPException(
+            status_code=503, detail="Suggested checks could not be saved."
+        ) from None
+    response.headers["Cache-Control"] = "no-store"
+    return result.recommendations
+
+
+@router.get("/{investigation_id}/knowledge-checks", summary="Get the latest saved suggested checks")
+def get_saved_knowledge_checks(
+    record: Annotated[StoredInvestigation, Depends(get_investigation)],
+    store: Annotated[InvestigationStore | None, Depends(get_investigation_store)],
+    response: Response,
+) -> SavedKnowledgeChecks | None:
+    if store is None:
+        raise HTTPException(status_code=503, detail="Investigation storage is not configured.")
+    try:
+        result = store.get_knowledge_checks(record.id)
+    except StorageError:
+        raise HTTPException(
+            status_code=503, detail="Saved suggested checks could not be loaded."
         ) from None
     response.headers["Cache-Control"] = "no-store"
     return result

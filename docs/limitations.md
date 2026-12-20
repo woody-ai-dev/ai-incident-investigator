@@ -53,7 +53,8 @@ original evidence is available for checking each claim. See the
 
 - The knowledge CLI accepts investigation exports. The saved-report UI can
   generate suggested checks on demand using its saved observations and current
-  approved passages. Suggestions are displayed for the current session.
+  approved passages. The latest successful result and its citations are saved
+  with the investigation.
 - The reviewed operational corpus is three synthetic `order-service / local`
   runbooks. HTML/PDF reference examples remain draft and reference-only. Source
   review is recorded as Codex-assisted review, not independent human sign-off.

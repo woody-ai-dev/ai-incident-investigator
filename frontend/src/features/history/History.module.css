@@ -153,9 +153,11 @@
   font-size: 13px;
 }
 .knowledgeSummary {
-  cursor: pointer;
   font-size: 17px;
   font-weight: 600;
+}
+summary.knowledgeSummary {
+  cursor: pointer;
 }
 .knowledgeDocuments {
   display: grid;
@@ -204,10 +206,12 @@
 .knowledgePassages li + li {
   margin-top: 8px;
 }
-.knowledgePassages summary {
+.knowledgePassages summary,
+.knowledgeCitations summary {
   cursor: pointer;
 }
-.knowledgePassages pre {
+.knowledgePassages pre,
+.knowledgeCitations pre {
   white-space: pre-wrap;
   font-size: 13px;
 }

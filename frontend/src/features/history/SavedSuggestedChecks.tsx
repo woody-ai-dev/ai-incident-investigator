@@ -1,0 +1,85 @@
+import { useCallback } from "react";
+import { getSavedKnowledgeChecks } from "../../api/history";
+import { sourceLabel } from "../knowledge/sourceLabel";
+import styles from "./History.module.css";
+import { savedTime } from "./presentation";
+import { useReadResource } from "./useReadResource";
+
+export default function SavedSuggestedChecks({
+  investigationId,
+  revision,
+}: {
+  investigationId: string;
+  revision: number;
+}) {
+  const load = useCallback(
+    (signal: AbortSignal) => getSavedKnowledgeChecks(investigationId, signal),
+    [investigationId],
+  );
+  const result = useReadResource(`${investigationId}/${revision}`, load);
+  if (result.status === "loading") return <p role="status">Loading saved suggested checks…</p>;
+  if (result.status === "error") {
+    return (
+      <section className={styles.knowledgeSearch} aria-label="Saved suggested checks">
+        <p role="alert">{result.error.message}</p>
+        <button type="button" onClick={result.retry}>
+          Reload saved checks
+        </button>
+      </section>
+    );
+  }
+  if (!result.data) return null;
+
+  const { recommendations, passages, configured_model, generated_at } = result.data;
+  const byId = new Map(passages.map((passage) => [passage.id, passage]));
+  return (
+    <section className={styles.knowledgeSearch} aria-labelledby="saved-suggested-checks">
+      <h2 id="saved-suggested-checks" className={styles.knowledgeSummary}>
+        Saved suggested checks
+      </h2>
+      <p className={styles.hint}>
+        <time dateTime={generated_at}>{savedTime(generated_at)}</time> · {configured_model}
+      </p>
+      {recommendations.checks.length > 0 ? (
+        <ol className={styles.knowledgeChecks}>
+          {recommendations.checks.map((check, index) => (
+            <li key={index}>
+              <strong>{check.action}</strong>
+              <p>{check.reason}</p>
+              <ul className={styles.knowledgeCitations} aria-label="Source passages">
+                {check.knowledge_ids.map((id) => {
+                  const passage = byId.get(id);
+                  if (!passage) return null;
+                  return (
+                    <li key={id}>
+                      <details>
+                        <summary>
+                          {passage.title} · Version {passage.version} ·{" "}
+                          {sourceLabel(passage.location)}
+                        </summary>
+                        <p>{passage.section}</p>
+                        <pre>{passage.content}</pre>
+                      </details>
+                    </li>
+                  );
+                })}
+              </ul>
+              {check.evidence_ids.length > 0 && (
+                <p className={styles.hint}>Evidence {check.evidence_ids.join(", ")}</p>
+              )}
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p>No checks were suggested.</p>
+      )}
+      {recommendations.limitations.length > 0 && (
+        <ul aria-label="Limitations" className={styles.knowledgeCitations}>
+          {recommendations.limitations.map((limitation, index) => (
+            <li key={index}>{limitation}</li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
