@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { historyItem, investigationReport, savedId, savedInvestigation } from "./fixtures";
 
@@ -37,9 +38,10 @@ test("checks applicable knowledge on demand and keeps the saved report visible",
   expect(knowledgeReads).toBe(2);
 });
 
-test("restores saved checks and their citations after reload", async ({ page }) => {
+test("exports the saved checks and citations after reload", async ({ page }, testInfo) => {
   let searches = 0;
   let generations = 0;
+  let savedReads = 0;
   const passageId = `chunk-${"a".repeat(64)}`;
   const passage = {
     id: passageId,
@@ -61,6 +63,13 @@ test("restores saved checks and their citations after reload", async ({ page }) 
     ],
     limitations: ["The report lacks configuration records."],
   };
+  const snapshot = {
+    schema_version: 1,
+    generated_at: "2026-12-19T10:00:00Z",
+    configured_model: "fixture-model",
+    recommendations,
+    passages: [passage],
+  };
   await page.route(`**/api/investigations/${savedId}`, (route) =>
     route.fulfill({ json: savedInvestigation }),
   );
@@ -80,16 +89,9 @@ test("restores saved checks and their citations after reload", async ({ page }) 
   });
   await page.route(`**/api/investigations/${savedId}/knowledge-checks`, (route) => {
     if (route.request().method() === "GET") {
+      savedReads += 1;
       return generations > 0
-        ? route.fulfill({
-            json: {
-              schema_version: 1,
-              generated_at: "2026-12-19T10:00:00Z",
-              configured_model: "fixture-model",
-              recommendations,
-              passages: [passage],
-            },
-          })
+        ? route.fulfill({ json: snapshot })
         : route.fulfill({ body: "null", contentType: "application/json" });
     }
     generations += 1;
@@ -102,6 +104,7 @@ test("restores saved checks and their citations after reload", async ({ page }) 
   await page.getByText("Applicable knowledge", { exact: true }).click();
   const submit = page.getByRole("button", { name: "Search passages" });
   await expect(submit).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Export checks as JSON" })).toHaveCount(0);
   await page.getByRole("textbox", { name: "Search query" }).fill("  timeout  ");
   expect(searches).toBe(0);
   await submit.click();
@@ -116,6 +119,18 @@ test("restores saved checks and their citations after reload", async ({ page }) 
   await expect(page.getByRole("alert")).toHaveText("Knowledge catalog is unavailable.");
   await saved.getByText(/Payment timeout guide · Version 3 · Lines 3–4/).click();
   await expect(saved.getByText(/<img src=x>/)).toBeVisible();
+  const readsBeforeExport = savedReads;
+  const downloadEvent = page.waitForEvent("download");
+  await saved.getByRole("button", { name: "Export checks as JSON" }).click();
+  const download = await downloadEvent;
+  expect(download.suggestedFilename()).toBe(`investigation-${savedId}-knowledge-checks.json`);
+  const exportPath = testInfo.outputPath("saved-knowledge-checks.json");
+  await download.saveAs(exportPath);
+  expect(JSON.parse(await readFile(exportPath, "utf8"))).toEqual({
+    ...snapshot,
+    investigation_id: savedId,
+  });
+  expect(savedReads).toBe(readsBeforeExport);
   expect(generations).toBe(1);
   expect(searches).toBe(1);
 });

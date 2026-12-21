@@ -220,6 +220,16 @@ summary.knowledgeSummary {
   padding-left: 18px;
   overflow-wrap: anywhere;
 }
+.savedChecksHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.savedChecksHeader h2 {
+  margin: 0;
+}
 .knowledgeChecks > li + li {
   margin-top: 16px;
 }

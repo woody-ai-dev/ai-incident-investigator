@@ -1,5 +1,6 @@
 import { useCallback } from "react";
 import { getSavedKnowledgeChecks } from "../../api/history";
+import { downloadJson } from "../../utils/downloadJson";
 import { sourceLabel } from "../knowledge/sourceLabel";
 import styles from "./History.module.css";
 import { savedTime } from "./presentation";
@@ -30,13 +31,27 @@ export default function SavedSuggestedChecks({
   }
   if (!result.data) return null;
 
-  const { recommendations, passages, configured_model, generated_at } = result.data;
+  const snapshot = result.data;
+  const { recommendations, passages, configured_model, generated_at } = snapshot;
   const byId = new Map(passages.map((passage) => [passage.id, passage]));
   return (
     <section className={styles.knowledgeSearch} aria-labelledby="saved-suggested-checks">
-      <h2 id="saved-suggested-checks" className={styles.knowledgeSummary}>
-        Saved suggested checks
-      </h2>
+      <div className={styles.savedChecksHeader}>
+        <h2 id="saved-suggested-checks" className={styles.knowledgeSummary}>
+          Saved suggested checks
+        </h2>
+        <button
+          type="button"
+          onClick={() =>
+            downloadJson(`investigation-${investigationId}-knowledge-checks.json`, {
+              ...snapshot,
+              investigation_id: investigationId,
+            })
+          }
+        >
+          Export checks as JSON
+        </button>
+      </div>
       <p className={styles.hint}>
         <time dateTime={generated_at}>{savedTime(generated_at)}</time> · {configured_model}
       </p>

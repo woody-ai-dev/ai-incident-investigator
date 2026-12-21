@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { Evidence, InvestigationReport, InvestigationRequest } from "../../api/contracts";
+import { downloadJson } from "../../utils/downloadJson";
 import styles from "./ReportView.module.css";
 import { LLMUsageSummary } from "../usage/LLMUsageSummary";
 
@@ -20,21 +21,6 @@ function timestamp(value: string): string {
   // Keep source precision: Date and Intl formatting otherwise drop microseconds.
   const fraction = value.match(/\.(\d+)(?:Z|[+-])/i)?.[1]?.slice(0, 6);
   return fraction ? `${formatted}.${fraction}` : formatted;
-}
-
-function exportReport(request: InvestigationRequest, report: InvestigationReport) {
-  const url = URL.createObjectURL(
-    new Blob([JSON.stringify({ schema_version: 1, request, report }, null, 2)], {
-      type: "application/json",
-    }),
-  );
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "investigation-report.json";
-  document.body.append(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 type Props = { report: InvestigationReport; request: InvestigationRequest };
@@ -155,7 +141,9 @@ export function ReportView({ report, request }: Props) {
         <button
           type="button"
           className={styles.secondaryButton}
-          onClick={() => exportReport(request, report)}
+          onClick={() =>
+            downloadJson("investigation-report.json", { schema_version: 1, request, report })
+          }
         >
           Export JSON
         </button>
