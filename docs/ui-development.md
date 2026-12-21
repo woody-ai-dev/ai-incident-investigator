@@ -124,6 +124,10 @@ applicability before generation. Search again if a passage changed. The latest
 successful result appears under **Saved suggested checks**. It includes the
 cited excerpts and their document versions as they were when the checks were
 generated. Reopening the panel loads the stored result from PostgreSQL.
+Use **Export checks as JSON** in that section to download the displayed result.
+The file includes `investigation_id`, the saved snapshot's `schema_version`,
+generation time, configured model, recommendations, and cited passages.
+Evidence IDs refer to observations in the original investigation export.
 
 ## Knowledge library
 
