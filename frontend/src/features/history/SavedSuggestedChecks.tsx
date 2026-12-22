@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import { getSavedKnowledgeChecks } from "../../api/history";
 import { downloadJson } from "../../utils/downloadJson";
+import type { EvidenceReferencesRenderer } from "../investigations/ReportView";
 import { sourceLabel } from "../knowledge/sourceLabel";
 import styles from "./History.module.css";
 import { savedTime } from "./presentation";
@@ -9,9 +10,11 @@ import { useReadResource } from "./useReadResource";
 export default function SavedSuggestedChecks({
   investigationId,
   revision,
+  renderEvidenceReferences,
 }: {
   investigationId: string;
   revision: number;
+  renderEvidenceReferences: EvidenceReferencesRenderer;
 }) {
   const load = useCallback(
     (signal: AbortSignal) => getSavedKnowledgeChecks(investigationId, signal),
@@ -79,9 +82,7 @@ export default function SavedSuggestedChecks({
                   );
                 })}
               </ul>
-              {check.evidence_ids.length > 0 && (
-                <p className={styles.hint}>Evidence {check.evidence_ids.join(", ")}</p>
-              )}
+              {check.evidence_ids.length > 0 && renderEvidenceReferences(check.evidence_ids)}
             </li>
           ))}
         </ol>

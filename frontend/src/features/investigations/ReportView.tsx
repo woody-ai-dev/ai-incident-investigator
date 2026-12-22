@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import type { Evidence, InvestigationReport, InvestigationRequest } from "../../api/contracts";
 import { downloadJson } from "../../utils/downloadJson";
@@ -23,10 +23,16 @@ function timestamp(value: string): string {
   return fraction ? `${formatted}.${fraction}` : formatted;
 }
 
-type Props = { report: InvestigationReport; request: InvestigationRequest };
+export type EvidenceReferencesRenderer = (ids: readonly string[], label?: string) => ReactNode;
+
+type Props = {
+  report: InvestigationReport;
+  request: InvestigationRequest;
+  renderAfterReport?: (renderEvidenceReferences: EvidenceReferencesRenderer) => ReactNode;
+};
 type ReportSection = "evidence" | "analysis" | "gaps";
 
-export function ReportView({ report, request }: Props) {
+export function ReportView({ report, request, renderAfterReport }: Props) {
   const [section, setSection] = useState<{
     report: InvestigationReport;
     view: ReportSection;
@@ -48,11 +54,12 @@ export function ReportView({ report, request }: Props) {
   if (selection !== null && selection.report !== report) setSelection(null);
   const selectedId = selection?.report === report ? selection.id : null;
   const selected = report.evidence.find((item) => item.id === selectedId);
+  const evidenceIds = new Set(report.evidence.map((item) => item.id));
   const historical = report.evidence.filter((item) => item.source !== "actuator");
   const snapshots = report.evidence.filter((item) => item.source === "actuator");
 
   function selectEvidence(id: string, button: HTMLButtonElement) {
-    if (!report.evidence.some((item) => item.id === id)) return;
+    if (!evidenceIds.has(id)) return;
     invoker.current = button;
     // Commit the new detail content before measuring its viewport position.
     flushSync(() => setSelection({ report, id }));
@@ -79,21 +86,26 @@ export function ReportView({ report, request }: Props) {
     setSelection(null);
   }
 
-  function references(ids: string[], label = "Evidence") {
+  function references(ids: readonly string[], label = "Evidence") {
     return (
       <div className={styles.references}>
         <span>{label}:</span>
-        {ids.map((id) => (
-          <button
-            type="button"
-            key={id}
-            aria-pressed={selectedId === id}
-            aria-controls={detailId}
-            onClick={(event) => selectEvidence(id, event.currentTarget)}
-          >
-            {id}
-          </button>
-        ))}
+        {ids.map((id) =>
+          evidenceIds.has(id) ? (
+            <button
+              type="button"
+              className={styles.referenceButton}
+              key={id}
+              aria-pressed={selectedId === id}
+              aria-controls={detailId}
+              onClick={(event) => selectEvidence(id, event.currentTarget)}
+            >
+              {id}
+            </button>
+          ) : (
+            <span key={id}>{id} (unavailable)</span>
+          ),
+        )}
       </div>
     );
   }
@@ -129,7 +141,7 @@ export function ReportView({ report, request }: Props) {
     );
   }
 
-  return (
+  const reportContent = (
     <section className={styles.report} aria-label="Investigation report">
       <div className={styles.sectionHeading}>
         <div>
@@ -305,5 +317,11 @@ export function ReportView({ report, request }: Props) {
         </aside>
       </div>
     </section>
+  );
+  return (
+    <>
+      {reportContent}
+      {renderAfterReport?.(references)}
+    </>
   );
 }

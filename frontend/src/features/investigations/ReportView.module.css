@@ -234,7 +234,7 @@
   font-size: 11px;
   color: #6a7890;
 }
-.references button {
+.references > .referenceButton {
   background: #eaf0fe;
   border: 0;
   color: #2e61bc;

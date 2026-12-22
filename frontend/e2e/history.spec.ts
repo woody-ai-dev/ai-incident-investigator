@@ -38,7 +38,9 @@ test("checks applicable knowledge on demand and keeps the saved report visible",
   expect(knowledgeReads).toBe(2);
 });
 
-test("exports the saved checks and citations after reload", async ({ page }, testInfo) => {
+test("inspects and exports the saved checks and citations after reload", async ({
+  page,
+}, testInfo) => {
   let searches = 0;
   let generations = 0;
   let savedReads = 0;
@@ -57,7 +59,7 @@ test("exports the saved checks and citations after reload", async ({ page }, tes
       {
         action: "Inspect retained timeout logs.",
         reason: "The report records a timeout.",
-        evidence_ids: [],
+        evidence_ids: ["log-timeout"],
         knowledge_ids: [passageId],
       },
     ],
@@ -119,7 +121,16 @@ test("exports the saved checks and citations after reload", async ({ page }, tes
   await expect(page.getByRole("alert")).toHaveText("Knowledge catalog is unavailable.");
   await saved.getByText(/Payment timeout guide · Version 3 · Lines 3–4/).click();
   await expect(saved.getByText(/<img src=x>/)).toBeVisible();
-  const readsBeforeExport = savedReads;
+  const readsBeforeReview = savedReads;
+  const evidenceReference = saved.getByRole("button", { name: "log-timeout", exact: true });
+  const details = page.getByRole("complementary", { name: "Evidence details" });
+  await evidenceReference.press("Enter");
+  await expect(details).toBeFocused();
+  await expect(details.getByText("local-jsonl:line:42", { exact: true })).toBeVisible();
+  await expect(evidenceReference).toHaveAttribute("aria-pressed", "true");
+  await details.getByRole("button", { name: "Close" }).click();
+  await expect(evidenceReference).toBeFocused();
+  await expect(evidenceReference).toHaveAttribute("aria-pressed", "false");
   const downloadEvent = page.waitForEvent("download");
   await saved.getByRole("button", { name: "Export checks as JSON" }).click();
   const download = await downloadEvent;
@@ -130,7 +141,7 @@ test("exports the saved checks and citations after reload", async ({ page }, tes
     ...snapshot,
     investigation_id: savedId,
   });
-  expect(savedReads).toBe(readsBeforeExport);
+  expect(savedReads).toBe(readsBeforeReview);
   expect(generations).toBe(1);
   expect(searches).toBe(1);
 });

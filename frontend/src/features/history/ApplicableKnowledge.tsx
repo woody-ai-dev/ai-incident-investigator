@@ -1,12 +1,19 @@
 import { lazy, Suspense, useCallback, useState } from "react";
 import { getInvestigationKnowledge } from "../../api/history";
+import type { EvidenceReferencesRenderer } from "../investigations/ReportView";
 import styles from "./History.module.css";
 import { KnowledgePassageSearch } from "./KnowledgePassageSearch";
 import { useReadResource } from "./useReadResource";
 
 const SavedSuggestedChecks = lazy(() => import("./SavedSuggestedChecks"));
 
-export function ApplicableKnowledge({ investigationId }: { investigationId: string }) {
+export function ApplicableKnowledge({
+  investigationId,
+  renderEvidenceReferences,
+}: {
+  investigationId: string;
+  renderEvidenceReferences: EvidenceReferencesRenderer;
+}) {
   const [open, setOpen] = useState(false);
   const [revision, setRevision] = useState(0);
   return (
@@ -19,7 +26,11 @@ export function ApplicableKnowledge({ investigationId }: { investigationId: stri
             onChecksSaved={() => setRevision((value) => value + 1)}
           />
           <Suspense fallback={<p role="status">Loading saved suggested checks…</p>}>
-            <SavedSuggestedChecks investigationId={investigationId} revision={revision} />
+            <SavedSuggestedChecks
+              investigationId={investigationId}
+              revision={revision}
+              renderEvidenceReferences={renderEvidenceReferences}
+            />
           </Suspense>
         </>
       )}
