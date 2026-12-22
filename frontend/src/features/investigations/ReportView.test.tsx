@@ -233,6 +233,22 @@ describe("investigation report", () => {
     expect(screen.queryByRole("button", { name: "Close" })).not.toBeInTheDocument();
   });
 
+  it("renders unavailable external references as text", () => {
+    render(
+      <ReportView
+        request={request}
+        report={report}
+        renderAfterReport={(references) => (
+          <section aria-label="Saved checks">{references(["log-timeout", "archived-log"])}</section>
+        )}
+      />,
+    );
+    const checks = within(screen.getByRole("region", { name: "Saved checks" }));
+    expect(checks.getByRole("button", { name: "log-timeout" })).toBeEnabled();
+    expect(checks.getByText("archived-log (unavailable)")).toBeVisible();
+    expect(checks.queryByRole("button", { name: "archived-log" })).not.toBeInTheDocument();
+  });
+
   it("scrolls to offscreen details only after an explicit evidence selection", async () => {
     const user = userEvent.setup();
     render(<ReportView request={request} report={report} />);

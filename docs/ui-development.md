@@ -128,6 +128,9 @@ Use **Export checks as JSON** in that section to download the displayed result.
 The file includes `investigation_id`, the saved snapshot's `schema_version`,
 generation time, configured model, recommendations, and cited passages.
 Evidence IDs refer to observations in the original investigation export.
+In the saved checks panel, select an evidence ID to inspect the original
+observation and its source in **Evidence details**. Closing the details
+returns focus to that reference.
 
 ## Knowledge library
 

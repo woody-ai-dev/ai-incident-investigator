@@ -91,8 +91,17 @@ function SavedInvestigationPage({ id }: { id: string }) {
             </dl>
           </section>
           <SourceFlow phase="success" report={result.data.report} />
-          <ReportView key={id} request={result.data.request} report={result.data.report} />
-          <ApplicableKnowledge investigationId={id} />
+          <ReportView
+            key={id}
+            request={result.data.request}
+            report={result.data.report}
+            renderAfterReport={(renderEvidenceReferences) => (
+              <ApplicableKnowledge
+                investigationId={id}
+                renderEvidenceReferences={renderEvidenceReferences}
+              />
+            )}
+          />
         </>
       )}
     </>
