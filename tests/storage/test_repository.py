@@ -20,6 +20,7 @@ from ai_incident_investigator.knowledge.recommendations import (
 )
 from ai_incident_investigator.storage.models import InvestigationRow
 from ai_incident_investigator.storage.repository import SqlAlchemyInvestigationStore
+from ai_incident_investigator.usage.models import LLMUsage
 
 
 @pytest.fixture
@@ -89,11 +90,18 @@ def test_latest_knowledge_checks_round_trip_separately_from_report(
                 )
             ),
             passages=(passage,),
+            generation_usage=(
+                LLMUsage(requested_model=model, started_at=record.created_at, duration_ms=1500)
+                if model == "latest-model"
+                else None
+            ),
         )
         store.save_knowledge_checks(record.id, checks)
         reopened = SqlAlchemyInvestigationStore(storage_engine)
         assert reopened.get_knowledge_checks(record.id) == checks
         assert reopened.get(record.id) == record
+        if model == "first-model":
+            assert "generation_usage" not in checks.model_dump(mode="json")
 
     with pytest.raises(StorageError, match="no longer exists"):
         store.save_knowledge_checks(uuid4(), checks)

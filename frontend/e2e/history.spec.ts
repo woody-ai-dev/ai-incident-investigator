@@ -71,6 +71,28 @@ test("inspects and exports the saved checks and citations after reload", async (
     configured_model: "fixture-model",
     recommendations,
     passages: [passage],
+    generation_usage: {
+      provider: "openai",
+      requested_model: "fixture-model",
+      response_model: "fixture-response-model",
+      service_tier: null,
+      started_at: "2026-12-19T09:59:58.500Z",
+      duration_ms: 1500,
+      tokens: {
+        input_tokens: 800,
+        cached_input_tokens: 100,
+        output_tokens: 200,
+        total_tokens: 1000,
+      },
+      pricing: {
+        catalog_version: "fixture-pricing",
+        currency: "USD",
+        input_per_million: "1",
+        cached_input_per_million: "0.5",
+        output_per_million: "4",
+      },
+      estimated_cost_usd: "0.00155",
+    },
   };
   await page.route(`**/api/investigations/${savedId}`, (route) =>
     route.fulfill({ json: savedInvestigation }),
@@ -119,6 +141,10 @@ test("inspects and exports the saved checks and citations after reload", async (
   await page.reload();
   await page.getByText("Applicable knowledge", { exact: true }).click();
   await expect(page.getByRole("alert")).toHaveText("Knowledge catalog is unavailable.");
+  await expect(saved.getByText("fixture-response-model")).toBeVisible();
+  await expect(saved.getByText("1,000 tokens")).toBeVisible();
+  await expect(saved.getByText("$0.00155 estimated")).toBeVisible();
+  await expect(saved.getByText("1.5 s")).toBeVisible();
   await saved.getByText(/Payment timeout guide · Version 3 · Lines 3–4/).click();
   await expect(saved.getByText(/<img src=x>/)).toBeVisible();
   const readsBeforeReview = savedReads;

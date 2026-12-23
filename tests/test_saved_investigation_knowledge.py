@@ -2,7 +2,6 @@ import json
 from collections.abc import Sequence
 from contextlib import closing, nullcontext
 from pathlib import Path
-from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
@@ -23,7 +22,8 @@ from ai_incident_investigator.knowledge.recommendations import (
 from ai_incident_investigator.knowledge.retrieval_chunks import prepare_corpus_chunks
 from ai_incident_investigator.knowledge.retrieval_context import KnowledgeContext
 from ai_incident_investigator.knowledge.vector_index import QdrantKnowledgeIndex
-from ai_incident_investigator.llm.knowledge_recommender import build_input
+from ai_incident_investigator.llm.knowledge_recommender import RecommendationResult, build_input
+from ai_incident_investigator.usage.models import LLMUsage, TokenUsage
 
 EXPORT = (
     Path(__file__).resolve().parents[1]
@@ -290,6 +290,15 @@ def test_generate_checks_revalidates_passages_before_calling_the_model(
             ),
         ),
     )
+    usage = LLMUsage(
+        requested_model="fixture-model",
+        response_model="fixture-response-model",
+        started_at=saved_investigation.created_at,
+        duration_ms=1500,
+        tokens=TokenUsage(
+            input_tokens=800, cached_input_tokens=100, output_tokens=200, total_tokens=1000
+        ),
+    )
 
     class FixtureRecommender:
         def __init__(self, provider: object, model: str) -> None:
@@ -297,9 +306,9 @@ def test_generate_checks_revalidates_passages_before_calling_the_model(
 
         def recommend(
             self, investigation: InvestigationExport, context: KnowledgeContext
-        ) -> SimpleNamespace:
+        ) -> RecommendationResult:
             calls.append(build_input(investigation, context))
-            return SimpleNamespace(recommendations=recommendation)
+            return RecommendationResult(recommendations=recommendation, usage=usage)
 
     monkeypatch.setattr(saved_checks, "OpenAI", lambda **kwargs: nullcontext())
     monkeypatch.setattr(saved_checks, "OpenAIKnowledgeRecommender", FixtureRecommender)
@@ -338,6 +347,7 @@ def test_generate_checks_revalidates_passages_before_calling_the_model(
     assert snapshot.status_code == 200
     assert snapshot.headers["Cache-Control"] == "no-store"
     assert snapshot.json()["recommendations"] == recommendation.model_dump(mode="json")
+    assert snapshot.json()["generation_usage"] == usage.model_dump(mode="json")
     (passage,) = snapshot.json()["passages"]
     assert passage["version"] == 3
     assert "Inspect the retained timeout logs." in passage["content"]

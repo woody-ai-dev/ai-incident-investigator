@@ -70,6 +70,7 @@ def generate_saved_knowledge_checks(
     return SavedKnowledgeChecks(
         configured_model=model,
         recommendations=result.recommendations,
+        generation_usage=result.usage,
         passages=tuple(
             KnowledgePassage.from_chunk(hit.chunk)
             for hit in context.chunks
