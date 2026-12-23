@@ -62,6 +62,9 @@ provider's actual returned model. Token usage and cost accounting are separate f
 and its cited excerpts. It returns `null` for an investigation with no saved
 suggestions. A successful generation stores the result alongside the original
 report in a single database update.
+New snapshots include `generation_usage` with the saved generation's duration,
+model, token counts, and pricing information when available. Older snapshots
+can be read with this field omitted.
 
 The HTTP route calls the application workflow `execute_investigation()`. The workflow
 first calls the core `investigate()` pipeline, then saves the completed snapshot through

@@ -3,6 +3,7 @@ import { getSavedKnowledgeChecks } from "../../api/history";
 import { downloadJson } from "../../utils/downloadJson";
 import type { EvidenceReferencesRenderer } from "../investigations/ReportView";
 import { sourceLabel } from "../knowledge/sourceLabel";
+import { LLMUsageSummary } from "../usage/LLMUsageSummary";
 import styles from "./History.module.css";
 import { savedTime } from "./presentation";
 import { useReadResource } from "./useReadResource";
@@ -35,7 +36,7 @@ export default function SavedSuggestedChecks({
   if (!result.data) return null;
 
   const snapshot = result.data;
-  const { recommendations, passages, configured_model, generated_at } = snapshot;
+  const { recommendations, passages, configured_model, generated_at, generation_usage } = snapshot;
   const byId = new Map(passages.map((passage) => [passage.id, passage]));
   return (
     <section className={styles.knowledgeSearch} aria-labelledby="saved-suggested-checks">
@@ -56,8 +57,10 @@ export default function SavedSuggestedChecks({
         </button>
       </div>
       <p className={styles.hint}>
-        <time dateTime={generated_at}>{savedTime(generated_at)}</time> · {configured_model}
+        <time dateTime={generated_at}>{savedTime(generated_at)}</time>
+        {!generation_usage && ` · ${configured_model}`}
       </p>
+      <LLMUsageSummary usage={generation_usage} />
       {recommendations.checks.length > 0 ? (
         <ol className={styles.knowledgeChecks}>
           {recommendations.checks.map((check, index) => (

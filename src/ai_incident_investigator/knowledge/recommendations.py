@@ -99,6 +99,7 @@ class SavedKnowledgeChecks(KnowledgeModel):
     configured_model: str = Field(min_length=1)
     recommendations: KnowledgeRecommendations
     passages: tuple[KnowledgePassage, ...] = Field(max_length=20)
+    generation_usage: LLMUsage | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def validate_citations(self) -> Self:

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ApiError, readJson, fetchApi } from "./client";
 import { reportSchema, requestSchema, timestamp, identifier, reportText } from "./contracts";
 import { sourceLocationSchema } from "./knowledgePreview";
+import { llmUsageSchema } from "./llmUsage";
 
 const analysisStatus = z.enum(["not_requested", "skipped", "completed", "failed"]);
 export const storedInvestigationSchema = z.strictObject({
@@ -76,6 +77,7 @@ const savedKnowledgeChecksSchema = z.strictObject({
   configured_model: z.string().min(1),
   recommendations: knowledgeRecommendationsSchema,
   passages: knowledgePassagesSchema,
+  generation_usage: llmUsageSchema.optional(),
 });
 
 export function getSavedKnowledgeChecks(id: string, signal: AbortSignal) {

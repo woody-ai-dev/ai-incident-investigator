@@ -127,6 +127,9 @@ generated. Reopening the panel loads the stored result from PostgreSQL.
 Use **Export checks as JSON** in that section to download the displayed result.
 The file includes `investigation_id`, the saved snapshot's `schema_version`,
 generation time, configured model, recommendations, and cited passages.
+For a new generation, the panel and export also include model usage captured
+for that run. The card shows duration, reported tokens, and an estimated cost
+when pricing and token counts are available.
 Evidence IDs refer to observations in the original investigation export.
 In the saved checks panel, select an evidence ID to inspect the original
 observation and its source in **Evidence details**. Closing the details
