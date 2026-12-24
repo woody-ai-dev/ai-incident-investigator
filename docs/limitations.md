@@ -77,5 +77,7 @@ original evidence is available for checking each claim. See the
   support or root cause. The small fixed synthetic evaluations require separate
   review and do not establish production accuracy.
 - Indexing and search can incur embedding charges. Generating suggested checks
-  incurs a separate model call. The Usage dashboard reports persisted
-  investigation analysis. Provider retention and pricing limits apply.
+  incurs a separate model call. The Usage dashboard reports persisted investigation
+  analysis and recorded usage from successful saved check generations. It excludes
+  embeddings, CLI calls, and unsuccessful or unsaved check generations.
+  Provider retention and pricing limits apply.

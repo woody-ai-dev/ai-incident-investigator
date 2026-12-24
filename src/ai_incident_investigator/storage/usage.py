@@ -4,9 +4,14 @@ from decimal import Decimal
 from pydantic import ValidationError
 from sqlalchemy import BigInteger, Engine, cast, func, select
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.sql.elements import Label
 
 from ai_incident_investigator.investigations.ports import StorageError
-from ai_incident_investigator.storage.models import InvestigationRow, LLMUsageRow
+from ai_incident_investigator.storage.models import (
+    InvestigationRow,
+    KnowledgeCheckUsageRow,
+    LLMUsageRow,
+)
 from ai_incident_investigator.usage.models import (
     LargeAnalysis,
     UsageDashboard,
@@ -14,6 +19,26 @@ from ai_incident_investigator.usage.models import (
     UsageQuery,
     UsageTotals,
 )
+
+
+def _total_columns(
+    table: type[LLMUsageRow] | type[KnowledgeCheckUsageRow],
+) -> tuple[Label[int] | Label[Decimal | None], ...]:
+    return (
+        func.count().label("calls"),
+        func.count(table.total_tokens).label("reported_calls"),
+        func.count(table.estimated_cost_usd).label("priced_calls"),
+        *(
+            cast(func.coalesce(func.sum(column), 0), BigInteger).label(column.key)
+            for column in (
+                table.input_tokens,
+                table.cached_input_tokens,
+                table.output_tokens,
+                table.total_tokens,
+            )
+        ),
+        func.coalesce(func.sum(table.estimated_cost_usd), 0).label("estimated_cost_usd"),
+    )
 
 
 class SqlAlchemyUsageReader:
@@ -32,21 +57,10 @@ class SqlAlchemyUsageReader:
             else table.started_at
         )
         window = (table.started_at >= start, table.started_at < end)
-        count_fields = ("input_tokens", "cached_input_tokens", "output_tokens", "total_tokens")
-        grouped = (
-            select(
-                day.label("day"),
-                func.count().label("calls"),
-                func.count(table.total_tokens).label("reported_calls"),
-                func.count(table.estimated_cost_usd).label("priced_calls"),
-                *(
-                    cast(func.coalesce(func.sum(getattr(table, name)), 0), BigInteger).label(name)
-                    for name in count_fields
-                ),
-                func.coalesce(func.sum(table.estimated_cost_usd), 0).label("estimated_cost_usd"),
-            )
-            .where(*window)
-            .group_by(day)
+        grouped = select(day.label("day"), *_total_columns(table)).where(*window).group_by(day)
+        check_table = KnowledgeCheckUsageRow
+        check_totals = select(*_total_columns(check_table)).where(
+            check_table.started_at >= start, check_table.started_at < end
         )
         ranking = {
             "tokens": table.total_tokens,
@@ -88,6 +102,9 @@ class SqlAlchemyUsageReader:
                         )
                         for row in connection.execute(largest).mappings()
                     ]
+                    knowledge_check_totals = UsageTotals.model_validate(
+                        dict(connection.execute(check_totals).mappings().one())
+                    )
             days = [start.date() + timedelta(days=index) for index in range(query.days)]
             daily = [by_day.get(day.isoformat(), UsageDay(day=day)) for day in days]
             totals = UsageTotals.model_validate(
@@ -106,6 +123,7 @@ class SqlAlchemyUsageReader:
                 totals=totals,
                 daily=daily,
                 largest=leaders,
+                knowledge_check_totals=knowledge_check_totals,
             )
         except (SQLAlchemyError, ValidationError) as exc:
             raise StorageError("Usage statistics could not be loaded") from exc

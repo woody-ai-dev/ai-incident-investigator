@@ -15,7 +15,12 @@ from ai_incident_investigator.investigations.history import (
 from ai_incident_investigator.investigations.ports import StorageError
 from ai_incident_investigator.investigations.records import StoredInvestigation
 from ai_incident_investigator.knowledge.recommendations import SavedKnowledgeChecks
-from ai_incident_investigator.storage.models import InvestigationRow, LLMUsageRow
+from ai_incident_investigator.storage.models import (
+    InvestigationRow,
+    KnowledgeCheckUsageRow,
+    LLMUsageRow,
+)
+from ai_incident_investigator.usage.models import LLMUsage
 
 
 class SqlAlchemyInvestigationStore:
@@ -29,6 +34,7 @@ class SqlAlchemyInvestigationStore:
                     select(InvestigationRow, InvestigationRow.knowledge_checks_payload).limit(0)
                 )
                 session.execute(select(LLMUsageRow).limit(0))
+                session.execute(select(KnowledgeCheckUsageRow).limit(0))
         except SQLAlchemyError as exc:
             raise StorageError("Investigation storage is unavailable or not migrated") from exc
 
@@ -52,19 +58,11 @@ class SqlAlchemyInvestigationStore:
                 if record.report.llm_usage is not None:
                     session.flush()
                     usage = record.report.llm_usage
-                    tokens = usage.tokens
                     session.add(
                         LLMUsageRow(
                             investigation_id=record.id,
-                            started_at=usage.started_at.astimezone(UTC),
                             duration_ms=usage.duration_ms,
-                            input_tokens=tokens.input_tokens if tokens is not None else None,
-                            cached_input_tokens=tokens.cached_input_tokens
-                            if tokens is not None
-                            else None,
-                            output_tokens=tokens.output_tokens if tokens is not None else None,
-                            total_tokens=tokens.total_tokens if tokens is not None else None,
-                            estimated_cost_usd=usage.estimated_cost_usd,
+                            **_usage_values(usage),
                         )
                     )
         except SQLAlchemyError as exc:
@@ -118,6 +116,13 @@ class SqlAlchemyInvestigationStore:
                 )
                 if updated is None:
                     raise StorageError("Investigation no longer exists")
+                if checks.generation_usage is not None:
+                    session.add(
+                        KnowledgeCheckUsageRow(
+                            investigation_id=investigation_id,
+                            **_usage_values(checks.generation_usage),
+                        )
+                    )
         except SQLAlchemyError as exc:
             raise StorageError("Knowledge checks could not be saved") from exc
 
@@ -171,6 +176,14 @@ class SqlAlchemyInvestigationStore:
             return InvestigationPage(items=items, next_cursor=next_cursor)
         except (SQLAlchemyError, ValidationError) as exc:
             raise StorageError("Investigation history could not be loaded") from exc
+
+
+def _usage_values(usage: LLMUsage) -> dict[str, object]:
+    return {
+        "started_at": usage.started_at.astimezone(UTC),
+        "estimated_cost_usd": usage.estimated_cost_usd,
+        **(usage.tokens.model_dump() if usage.tokens is not None else {}),
+    }
 
 
 def _utc(value: datetime) -> datetime:

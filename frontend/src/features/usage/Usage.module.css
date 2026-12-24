@@ -35,6 +35,14 @@
   font-size: 19px;
   margin: 0 0 6px;
 }
+.usageSection {
+  display: grid;
+  gap: 12px;
+}
+.usageSection > h2 {
+  font-size: 19px;
+  margin: 0;
+}
 .cards {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

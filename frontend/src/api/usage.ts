@@ -4,7 +4,7 @@ import { identifier, timestamp } from "./contracts";
 import { money } from "./llmUsage";
 
 const count = z.number().int().nonnegative();
-const totals = {
+const totalsFields = {
   calls: count,
   reported_calls: count,
   priced_calls: count,
@@ -14,13 +14,17 @@ const totals = {
   total_tokens: count,
   estimated_cost_usd: money,
 };
+const usageTotalsSchema = z.strictObject(totalsFields);
+export type UsageTotals = z.infer<typeof usageTotalsSchema>;
+
 export const usageDashboardSchema = z.strictObject({
   generated_at: timestamp,
   start_time: timestamp,
   end_time: timestamp,
-  totals: z.strictObject(totals),
+  totals: usageTotalsSchema,
+  knowledge_check_totals: usageTotalsSchema.optional(),
   daily: z
-    .array(z.strictObject({ day: z.iso.date(), ...totals }))
+    .array(z.strictObject({ day: z.iso.date(), ...totalsFields }))
     .min(1)
     .max(30),
   largest: z

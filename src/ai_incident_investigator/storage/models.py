@@ -83,3 +83,19 @@ class LLMUsageRow(Base):
     output_tokens: Mapped[int | None] = mapped_column(BigInteger)
     total_tokens: Mapped[int | None] = mapped_column(BigInteger)
     estimated_cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(24, 12))
+
+
+class KnowledgeCheckUsageRow(Base):
+    __tablename__ = "knowledge_check_usage"
+    __table_args__ = (Index("ix_knowledge_check_usage_started_at", "started_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    investigation_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("investigations.id", ondelete="CASCADE"), nullable=False
+    )
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    input_tokens: Mapped[int | None] = mapped_column(BigInteger)
+    cached_input_tokens: Mapped[int | None] = mapped_column(BigInteger)
+    output_tokens: Mapped[int | None] = mapped_column(BigInteger)
+    total_tokens: Mapped[int | None] = mapped_column(BigInteger)
+    estimated_cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(24, 12))

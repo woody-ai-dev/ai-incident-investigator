@@ -101,6 +101,7 @@ class UsageDashboard(UsageModel):
     totals: UsageTotals
     daily: list[UsageDay]
     largest: list[LargeAnalysis]
+    knowledge_check_totals: UsageTotals
 
 
 UsageSort = Literal["tokens", "cost", "duration"]

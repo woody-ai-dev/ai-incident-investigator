@@ -274,7 +274,10 @@ See [history and API details](docs/persistence.md#browse-history-in-the-ui).
 
 With persistence enabled, open **Usage** in the sidebar for 7/30-day token and
 estimated-cost trends, plus the five largest analyses ranked by tokens, cost, or time.
-`GET /usage?days=7&sort=tokens` returns the same read-only UTC aggregates.
+The **Knowledge check generation** section shows calls, tokens, and estimated cost
+for saved generations in the same period, including repeated generations.
+`GET /usage?days=7&sort=tokens` returns the read-only UTC aggregates, with
+`knowledge_check_totals` alongside the investigation analysis metrics.
 
 New saved reports preserve provider-reported usage, the actual response model, call
 duration, and a versioned price snapshot. Cached input is a subset of input tokens;
