@@ -130,8 +130,39 @@ it("shows a useful empty state without fabricated bars", async () => {
     largest: [],
   });
   render(<App />);
-  expect(await screen.findByRole("heading", { name: "No recorded model calls" })).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "No recorded analysis calls" })).toBeVisible();
   expect(screen.queryByRole("region", { name: "Daily usage" })).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("region", { name: "Knowledge check generation" }),
+  ).not.toBeInTheDocument();
+});
+
+it("shows knowledge generation totals for the selected period independently of analysis", async () => {
+  const empty = {
+    calls: 0,
+    reported_calls: 0,
+    priced_calls: 0,
+    input_tokens: 0,
+    cached_input_tokens: 0,
+    output_tokens: 0,
+    total_tokens: 0,
+    estimated_cost_usd: "0",
+  };
+  const dashboard = { ...data, totals: empty, largest: [] };
+  mock.mockImplementation(async (days) => ({
+    ...dashboard,
+    knowledge_check_totals: days === 7 ? empty : data.totals,
+  }));
+  const user = userEvent.setup();
+  render(<App />);
+  const checks = await screen.findByRole("region", { name: "Knowledge check generation" });
+  expect(within(checks).getByText("No saved generations with usage in this period.")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Last 30 days" }));
+  const updated = await screen.findByRole("region", { name: "Knowledge check generation" });
+  expect(within(updated).getByText("1,100")).toBeVisible();
+  expect(within(updated).getByText("$0.00044")).toBeVisible();
+  expect(within(updated).getByText("1 of 2 calls priced · USD")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "No recorded analysis calls" })).toBeVisible();
 });
 
 it("does not round a small positive charge to free", () => {

@@ -1,10 +1,17 @@
 import { useCallback, useState } from "react";
 import { Link } from "react-router";
-import { getUsage, type UsageSort, type UsageDashboardData } from "../../api/usage";
+import {
+  getUsage,
+  type UsageDashboardData,
+  type UsageSort,
+  type UsageTotals,
+} from "../../api/usage";
 import { useReadResource } from "../history/useReadResource";
 import { UsageChart } from "./UsageChart";
 import { dollars, duration } from "./presentation";
 import styles from "./Usage.module.css";
+
+const number = (value: number) => value.toLocaleString("en-US");
 
 export function UsageDashboard() {
   const [days, setDays] = useState(7);
@@ -17,7 +24,6 @@ export function UsageDashboard() {
   }
   const data =
     result.status === "success" ? result.data : snapshot?.days === days ? snapshot.data : null;
-  const number = (value: number) => value.toLocaleString("en-US");
   return (
     <div className={styles.page}>
       <div className={styles.heading}>
@@ -46,49 +52,16 @@ export function UsageDashboard() {
       )}
       {data !== null && (
         <>
-          <div className={styles.cards}>
-            <article className={styles.card}>
-              <span>Estimated cost</span>
-              <strong>
-                {dollars(
-                  data.totals.priced_calls === 0 && data.totals.calls > 0
-                    ? null
-                    : data.totals.estimated_cost_usd,
-                )}
-              </strong>
-              <small>
-                {data.totals.priced_calls} of {data.totals.calls} calls priced · USD
-              </small>
-            </article>
-            <article className={styles.card}>
-              <span>Tokens</span>
-              <strong>
-                {data.totals.reported_calls === 0 && data.totals.calls > 0
-                  ? "Not available"
-                  : number(data.totals.total_tokens)}
-              </strong>
-              <small>
-                {data.totals.reported_calls === 0 && data.totals.calls > 0 ? (
-                  "Token counts were not returned"
-                ) : (
-                  <>
-                    {number(data.totals.input_tokens)} input · {number(data.totals.output_tokens)}{" "}
-                    output
-                    {data.totals.reported_calls < data.totals.calls &&
-                      ` · ${data.totals.reported_calls} of ${data.totals.calls} calls reported`}
-                  </>
-                )}
-              </small>
-            </article>
-            <article className={styles.card}>
-              <span>Model calls</span>
-              <strong>{number(data.totals.calls)}</strong>
-              <small>Includes unsuccessful analysis attempts</small>
-            </article>
-          </div>
+          <section className={styles.usageSection} aria-labelledby="analysis-usage">
+            <h2 id="analysis-usage">Investigation analysis</h2>
+            <UsageTotalsCards
+              totals={data.totals}
+              callDetails="Includes unsuccessful analysis attempts"
+            />
+          </section>
           {data.totals.calls === 0 ? (
             <section className={styles.panel}>
-              <h2>No recorded model calls</h2>
+              <h2>No recorded analysis calls</h2>
               <p>Run an investigation with AI analysis enabled to start collecting usage.</p>
               <Link to="/">New investigation →</Link>
             </section>
@@ -167,12 +140,69 @@ export function UsageDashboard() {
               </section>
             </>
           )}
+          {data.knowledge_check_totals && (
+            <section className={styles.usageSection} aria-labelledby="knowledge-check-usage">
+              <h2 id="knowledge-check-usage">Knowledge check generation</h2>
+              {data.knowledge_check_totals.calls > 0 ? (
+                <UsageTotalsCards
+                  totals={data.knowledge_check_totals}
+                  callDetails="Includes repeated generations that were saved"
+                />
+              ) : (
+                <div className={styles.panel}>
+                  <p className={styles.note}>No saved generations with usage in this period.</p>
+                </div>
+              )}
+            </section>
+          )}
           <p className={styles.note}>
-            Estimates cover saved calls from this application, not your provider invoice. Older
-            investigations without usage are excluded.
+            Estimates cover recorded calls. Embeddings, CLI usage, and unsuccessful check
+            generations are excluded.
           </p>
         </>
       )}
+    </div>
+  );
+}
+
+function UsageTotalsCards({ totals, callDetails }: { totals: UsageTotals; callDetails: string }) {
+  return (
+    <div className={styles.cards}>
+      <article className={styles.card}>
+        <span>Estimated cost</span>
+        <strong>
+          {dollars(
+            totals.priced_calls === 0 && totals.calls > 0 ? null : totals.estimated_cost_usd,
+          )}
+        </strong>
+        <small>
+          {totals.priced_calls} of {totals.calls} calls priced · USD
+        </small>
+      </article>
+      <article className={styles.card}>
+        <span>Tokens</span>
+        <strong>
+          {totals.reported_calls === 0 && totals.calls > 0
+            ? "Not available"
+            : number(totals.total_tokens)}
+        </strong>
+        <small>
+          {totals.reported_calls === 0 && totals.calls > 0 ? (
+            "Token counts were not returned"
+          ) : (
+            <>
+              {number(totals.input_tokens)} input · {number(totals.output_tokens)} output
+              {totals.reported_calls < totals.calls &&
+                ` · ${totals.reported_calls} of ${totals.calls} calls reported`}
+            </>
+          )}
+        </small>
+      </article>
+      <article className={styles.card}>
+        <span>Model calls</span>
+        <strong>{number(totals.calls)}</strong>
+        <small>{callDetails}</small>
+      </article>
     </div>
   );
 }

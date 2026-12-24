@@ -15,6 +15,12 @@ const dashboard = {
   start_time: "2026-10-15T00:00:00Z",
   end_time: "2026-10-21T12:00:00Z",
   totals,
+  knowledge_check_totals: {
+    ...totals,
+    calls: 2,
+    priced_calls: 0,
+    estimated_cost_usd: "0",
+  },
   daily: [{ day: "2026-10-21", ...totals }],
   largest: [
     {
@@ -77,6 +83,9 @@ test("respects reduced motion and keeps the mobile page within the viewport", as
   ).toBe(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await expect(page.getByRole("link", { name: "order-service →" })).toBeVisible();
+  const checks = page.getByRole("region", { name: "Knowledge check generation" });
+  await expect(checks.getByText("1 of 2 calls reported", { exact: false })).toBeVisible();
+  await expect(checks.getByText("Not available", { exact: true })).toBeVisible();
 });
 
 test("keeps a full month and its focused tooltips inside the mobile viewport", async ({ page }) => {

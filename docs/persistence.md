@@ -60,11 +60,17 @@ provider's actual returned model. Token usage and cost accounting are separate f
 
 `GET /investigations/{investigation_id}/knowledge-checks` reads the latest result
 and its cited excerpts. It returns `null` for an investigation with no saved
-suggestions. A successful generation stores the result alongside the original
-report in a single database update.
+suggestions. A successful generation updates the result and inserts any recorded
+model usage in the same transaction. When you generate suggestions again, the
+latest result replaces the previous one and its recorded usage remains available
+to the Usage dashboard.
 New snapshots include `generation_usage` with the saved generation's duration,
 model, token counts, and pricing information when available. Older snapshots
 can be read with this field omitted.
+
+Migration `0005_knowledge_check_usage` imports usage from the latest result on each
+existing investigation when the snapshot contains `generation_usage`. Generations
+that were overwritten before the migration are outside the available history.
 
 The HTTP route calls the application workflow `execute_investigation()`. The workflow
 first calls the core `investigate()` pipeline, then saves the completed snapshot through

@@ -1,14 +1,21 @@
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import Engine, func, select
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import Engine, func, select, text, update
 
 from ai_incident_investigator.investigations.ports import StorageError
 from ai_incident_investigator.investigations.records import StoredInvestigation
 from ai_incident_investigator.investigations.reports import InvestigationReport
 from ai_incident_investigator.investigations.schemas import InvestigationRequest
+from ai_incident_investigator.knowledge.recommendations import (
+    KnowledgeRecommendations,
+    SavedKnowledgeChecks,
+)
 from ai_incident_investigator.llm.accounting import capture_usage
 from ai_incident_investigator.storage.models import InvestigationRow, LLMUsageRow
 from ai_incident_investigator.storage.repository import SqlAlchemyInvestigationStore
@@ -115,3 +122,80 @@ def test_largest_is_bounded_to_five(storage_engine: Engine) -> None:
     result = SqlAlchemyUsageReader(storage_engine).read(UsageQuery())
     assert len(result.largest) == 5
     assert [item.total_tokens for item in result.largest] == [7000, 6000, 5000, 4000, 3000]
+
+
+def test_saved_check_usage_includes_regenerations_and_respects_the_period(
+    storage_engine: Engine,
+) -> None:
+    today = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    store = SqlAlchemyInvestigationStore(storage_engine)
+    record = make_record(today - timedelta(hours=1))
+    store.save(record)
+    checks = SavedKnowledgeChecks(
+        configured_model="gpt-4.1-mini",
+        recommendations=KnowledgeRecommendations(checks=(), limitations=("No supported checks.",)),
+        passages=(),
+    )
+    store.save_knowledge_checks(record.id, checks)
+    for days, tokens, priced in [(10, 5000, True), (2, 2500, False), (1, None, False)]:
+        source = make_record(today - timedelta(days=days), tokens=tokens, priced=priced)
+        checks = checks.model_copy(update={"generation_usage": source.report.llm_usage})
+        store.save_knowledge_checks(record.id, checks)
+
+    assert store.get_knowledge_checks(record.id) == checks
+    reader = SqlAlchemyUsageReader(storage_engine)
+    week = reader.read(UsageQuery(days=7))
+    assert week.totals.calls == 1
+    assert week.totals.total_tokens == 1000
+    assert len(week.largest) == 1
+    assert week.knowledge_check_totals.calls == 2
+    assert week.knowledge_check_totals.total_tokens == 2500
+    assert week.knowledge_check_totals.reported_calls == 1
+    assert week.knowledge_check_totals.priced_calls == 0
+
+    month = reader.read(UsageQuery(days=30)).knowledge_check_totals
+    assert month.calls == 3
+    assert month.total_tokens == 7500
+    assert month.reported_calls == 2
+    assert month.priced_calls == 1
+    assert month.estimated_cost_usd == Decimal("0.002")
+
+    with storage_engine.begin() as connection:
+        connection.execute(text("DROP TABLE knowledge_check_usage"))
+    with pytest.raises(StorageError, match="could not be saved"):
+        store.save_knowledge_checks(
+            record.id,
+            checks.model_copy(update={"configured_model": "replacement"}),
+        )
+    assert store.get_knowledge_checks(record.id) == checks
+
+
+def test_migration_imports_only_existing_snapshot_usage(storage_engine: Engine) -> None:
+    recorded = make_record(datetime.now(UTC) - timedelta(minutes=1))
+    older = make_record(datetime.now(UTC) - timedelta(minutes=2))
+    store = SqlAlchemyInvestigationStore(storage_engine)
+    store.save(recorded)
+    store.save(older)
+    checks = SavedKnowledgeChecks(
+        configured_model="gpt-4.1-mini",
+        recommendations=KnowledgeRecommendations(checks=(), limitations=("No supported checks.",)),
+        passages=(),
+    )
+    with storage_engine.begin() as connection:
+        config = Config(str(Path(__file__).resolve().parents[2] / "alembic.ini"))
+        config.attributes["connection"] = connection
+        command.downgrade(config, "0004_saved_knowledge_checks")
+        for record, usage in [(recorded, recorded.report.llm_usage), (older, None)]:
+            snapshot = checks.model_copy(update={"generation_usage": usage})
+            connection.execute(
+                update(InvestigationRow)
+                .where(InvestigationRow.id == record.id)
+                .values(knowledge_checks_payload=snapshot.model_dump(mode="json"))
+            )
+        command.upgrade(config, "head")
+
+    totals = SqlAlchemyUsageReader(storage_engine).read(UsageQuery()).knowledge_check_totals
+    assert totals.calls == totals.reported_calls == totals.priced_calls == 1
+    assert totals.total_tokens == 1000
+    assert totals.estimated_cost_usd == Decimal("0.0004")
+    assert store.get_knowledge_checks(older.id) == checks
