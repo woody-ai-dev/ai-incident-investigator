@@ -152,13 +152,27 @@ def test_saved_check_usage_includes_regenerations_and_respects_the_period(
     assert week.knowledge_check_totals.total_tokens == 2500
     assert week.knowledge_check_totals.reported_calls == 1
     assert week.knowledge_check_totals.priced_calls == 0
+    assert [call.total_tokens for call in week.recent_knowledge_check_calls] == [None, 2500]
+    assert all(call.estimated_cost_usd is None for call in week.recent_knowledge_check_calls)
+    assert all(call.investigation_id == record.id for call in week.recent_knowledge_check_calls)
 
-    month = reader.read(UsageQuery(days=30)).knowledge_check_totals
+    dashboard = reader.read(UsageQuery(days=30, sort="cost"))
+    month = dashboard.knowledge_check_totals
     assert month.calls == 3
     assert month.total_tokens == 7500
     assert month.reported_calls == 2
     assert month.priced_calls == 1
     assert month.estimated_cost_usd == Decimal("0.002")
+    assert [call.total_tokens for call in dashboard.recent_knowledge_check_calls] == [
+        None,
+        2500,
+        5000,
+    ]
+    oldest = dashboard.recent_knowledge_check_calls[-1]
+    assert oldest.started_at == today - timedelta(days=10)
+    assert oldest.service == record.request.service
+    assert oldest.environment == record.request.environment
+    assert oldest.estimated_cost_usd == Decimal("0.002")
 
     with storage_engine.begin() as connection:
         connection.execute(text("DROP TABLE knowledge_check_usage"))
@@ -168,6 +182,38 @@ def test_saved_check_usage_includes_regenerations_and_respects_the_period(
             checks.model_copy(update={"configured_model": "replacement"}),
         )
     assert store.get_knowledge_checks(record.id) == checks
+
+
+def test_recent_check_calls_are_bounded_and_resolve_timestamp_ties(storage_engine: Engine) -> None:
+    started_at = datetime.now(UTC) - timedelta(minutes=5)
+    store = SqlAlchemyInvestigationStore(storage_engine)
+    record = make_record(started_at)
+    store.save(record)
+    for tokens, start in [
+        (1, started_at),
+        (2, started_at),
+        (3, started_at),
+        (4, started_at),
+        (5, started_at),
+        (6, started_at),
+        (7, started_at - timedelta(seconds=1)),
+    ]:
+        store.save_knowledge_checks(
+            record.id,
+            SavedKnowledgeChecks(
+                configured_model="gpt-4.1-mini",
+                recommendations=KnowledgeRecommendations(
+                    checks=(), limitations=("No supported checks.",)
+                ),
+                passages=(),
+                generation_usage=make_record(start, tokens=tokens).report.llm_usage,
+            ),
+        )
+
+    dashboard = SqlAlchemyUsageReader(storage_engine).read(UsageQuery())
+    assert dashboard.knowledge_check_totals.calls == 7
+    assert [call.total_tokens for call in dashboard.recent_knowledge_check_calls] == [6, 5, 4, 3, 2]
+    assert len({call.usage_id for call in dashboard.recent_knowledge_check_calls}) == 5
 
 
 def test_migration_imports_only_existing_snapshot_usage(storage_engine: Engine) -> None:

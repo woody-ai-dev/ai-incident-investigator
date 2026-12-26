@@ -2,6 +2,8 @@ import { useCallback, useState } from "react";
 import { Link } from "react-router";
 import {
   getUsage,
+  type KnowledgeCheckCall,
+  type UsageCall,
   type UsageDashboardData,
   type UsageSort,
   type UsageTotals,
@@ -24,6 +26,7 @@ export function UsageDashboard() {
   }
   const data =
     result.status === "success" ? result.data : snapshot?.days === days ? snapshot.data : null;
+  const recentChecks = data?.recent_knowledge_check_calls ?? [];
   return (
     <div className={styles.page}>
       <div className={styles.heading}>
@@ -113,23 +116,7 @@ export function UsageDashboard() {
                       <tbody>
                         {data.largest.map((item) => (
                           <tr key={item.investigation_id}>
-                            <td>
-                              <Link to={`/investigations/${item.investigation_id}`}>
-                                {item.service} →
-                              </Link>
-                              <small>
-                                {item.environment} ·{" "}
-                                {new Date(item.started_at).toLocaleString("en-GB", {
-                                  timeZone: "UTC",
-                                })}
-                              </small>
-                            </td>
-                            <td>
-                              {item.total_tokens === null
-                                ? "Not available"
-                                : number(item.total_tokens)}
-                            </td>
-                            <td>{dollars(item.estimated_cost_usd)}</td>
+                            <UsageCallCells call={item} />
                             <td>{duration(item.duration_ms)}</td>
                           </tr>
                         ))}
@@ -153,6 +140,7 @@ export function UsageDashboard() {
                   <p className={styles.note}>No saved generations with usage in this period.</p>
                 </div>
               )}
+              {recentChecks.length > 0 && <RecentKnowledgeCheckCalls calls={recentChecks} />}
             </section>
           )}
           <p className={styles.note}>
@@ -161,6 +149,50 @@ export function UsageDashboard() {
           </p>
         </>
       )}
+    </div>
+  );
+}
+
+function UsageCallCells({ call }: { call: UsageCall }) {
+  return (
+    <>
+      <td>
+        <Link to={`/investigations/${call.investigation_id}`}>{call.service} →</Link>
+        <small>
+          {call.environment} ·{" "}
+          <time dateTime={call.started_at}>
+            {new Date(call.started_at).toLocaleString("en-GB", { timeZone: "UTC" })}
+          </time>
+        </small>
+      </td>
+      <td>{call.total_tokens === null ? "Not available" : number(call.total_tokens)}</td>
+      <td>{dollars(call.estimated_cost_usd)}</td>
+    </>
+  );
+}
+
+function RecentKnowledgeCheckCalls({ calls }: { calls: KnowledgeCheckCall[] }) {
+  return (
+    <div className={styles.panel}>
+      <div className={styles.tableWrap}>
+        <table className={styles.table}>
+          <caption>Recent generations · start times in UTC</caption>
+          <thead>
+            <tr>
+              <th scope="col">Investigation</th>
+              <th scope="col">Tokens</th>
+              <th scope="col">Estimated cost</th>
+            </tr>
+          </thead>
+          <tbody>
+            {calls.map((call) => (
+              <tr key={call.usage_id}>
+                <UsageCallCells call={call} />
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

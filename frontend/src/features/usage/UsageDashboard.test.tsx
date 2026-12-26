@@ -149,19 +149,36 @@ it("shows knowledge generation totals for the selected period independently of a
     estimated_cost_usd: "0",
   };
   const dashboard = { ...data, totals: empty, largest: [] };
+  const call = {
+    usage_id: 13,
+    investigation_id: "d88ba75f-2b7e-4aaf-b81d-3aaf21330bc2",
+    service: "order-service",
+    environment: "local",
+    started_at: "2026-10-10T09:00:00Z",
+    total_tokens: null,
+    estimated_cost_usd: null,
+  };
   mock.mockImplementation(async (days) => ({
     ...dashboard,
     knowledge_check_totals: days === 7 ? empty : data.totals,
+    recent_knowledge_check_calls: days === 7 ? [] : [call],
   }));
   const user = userEvent.setup();
   render(<App />);
   const checks = await screen.findByRole("region", { name: "Knowledge check generation" });
   expect(within(checks).getByText("No saved generations with usage in this period.")).toBeVisible();
+  expect(within(checks).queryByRole("table")).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Last 30 days" }));
   const updated = await screen.findByRole("region", { name: "Knowledge check generation" });
   expect(within(updated).getByText("1,100")).toBeVisible();
   expect(within(updated).getByText("$0.00044")).toBeVisible();
   expect(within(updated).getByText("1 of 2 calls priced · USD")).toBeVisible();
+  const recent = within(updated).getByRole("table", { name: /Recent generations/ });
+  expect(within(recent).getByRole("link", { name: "order-service →" })).toHaveAttribute(
+    "href",
+    `/investigations/${call.investigation_id}`,
+  );
+  expect(within(recent).getAllByRole("cell", { name: "Not available" })).toHaveLength(2);
   expect(screen.getByRole("heading", { name: "No recorded analysis calls" })).toBeVisible();
 });
 
