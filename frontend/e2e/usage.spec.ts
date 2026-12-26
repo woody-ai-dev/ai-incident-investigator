@@ -21,6 +21,17 @@ const dashboard = {
     priced_calls: 0,
     estimated_cost_usd: "0",
   },
+  recent_knowledge_check_calls: [
+    {
+      usage_id: 17,
+      investigation_id: "ba5651cd-662c-423e-afd8-65be6a8c0b10",
+      service: "payment-service",
+      environment: "local",
+      started_at: "2026-10-21T11:15:00Z",
+      total_tokens: 1100,
+      estimated_cost_usd: null,
+    },
+  ],
   daily: [{ day: "2026-10-21", ...totals }],
   largest: [
     {
@@ -85,7 +96,12 @@ test("respects reduced motion and keeps the mobile page within the viewport", as
   await expect(page.getByRole("link", { name: "order-service →" })).toBeVisible();
   const checks = page.getByRole("region", { name: "Knowledge check generation" });
   await expect(checks.getByText("1 of 2 calls reported", { exact: false })).toBeVisible();
-  await expect(checks.getByText("Not available", { exact: true })).toBeVisible();
+  const recent = checks.getByRole("table", { name: /Recent generations/ });
+  await expect(recent.getByRole("link", { name: "payment-service →" })).toHaveAttribute(
+    "href",
+    "/investigations/ba5651cd-662c-423e-afd8-65be6a8c0b10",
+  );
+  await expect(recent.getByRole("cell", { name: "Not available" })).toBeVisible();
 });
 
 test("keeps a full month and its focused tooltips inside the mobile viewport", async ({ page }) => {

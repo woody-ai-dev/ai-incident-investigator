@@ -17,29 +17,32 @@ const totalsFields = {
 const usageTotalsSchema = z.strictObject(totalsFields);
 export type UsageTotals = z.infer<typeof usageTotalsSchema>;
 
+const usageCallSchema = z.strictObject({
+  investigation_id: z.uuid(),
+  service: identifier,
+  environment: identifier,
+  started_at: timestamp,
+  total_tokens: count.nullable(),
+  estimated_cost_usd: money.nullable(),
+});
+const knowledgeCheckCallSchema = usageCallSchema.extend({
+  usage_id: count.positive(),
+});
+export type UsageCall = z.infer<typeof usageCallSchema>;
+export type KnowledgeCheckCall = z.infer<typeof knowledgeCheckCallSchema>;
+
 export const usageDashboardSchema = z.strictObject({
   generated_at: timestamp,
   start_time: timestamp,
   end_time: timestamp,
   totals: usageTotalsSchema,
   knowledge_check_totals: usageTotalsSchema.optional(),
+  recent_knowledge_check_calls: z.array(knowledgeCheckCallSchema).max(5).optional(),
   daily: z
     .array(z.strictObject({ day: z.iso.date(), ...totalsFields }))
     .min(1)
     .max(30),
-  largest: z
-    .array(
-      z.strictObject({
-        investigation_id: z.uuid(),
-        service: identifier,
-        environment: identifier,
-        started_at: timestamp,
-        duration_ms: count,
-        total_tokens: count.nullable(),
-        estimated_cost_usd: money.nullable(),
-      }),
-    )
-    .max(5),
+  largest: z.array(usageCallSchema.extend({ duration_ms: count })).max(5),
 });
 export type UsageDashboardData = z.infer<typeof usageDashboardSchema>;
 export type UsageSort = "tokens" | "cost" | "duration";

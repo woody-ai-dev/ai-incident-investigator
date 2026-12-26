@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from pydantic import ValidationError
-from sqlalchemy import BigInteger, Engine, cast, func, select
+from sqlalchemy import BigInteger, Engine, RowMapping, cast, func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.sql.elements import Label
 
@@ -13,12 +13,18 @@ from ai_incident_investigator.storage.models import (
     LLMUsageRow,
 )
 from ai_incident_investigator.usage.models import (
+    KnowledgeCheckCall,
     LargeAnalysis,
     UsageDashboard,
     UsageDay,
     UsageQuery,
     UsageTotals,
 )
+
+
+def _call_values(row: RowMapping) -> dict[str, object]:
+    started = row["started_at"]
+    return {**row, "started_at": started.replace(tzinfo=UTC) if started.tzinfo is None else started}
 
 
 def _total_columns(
@@ -59,8 +65,22 @@ class SqlAlchemyUsageReader:
         window = (table.started_at >= start, table.started_at < end)
         grouped = select(day.label("day"), *_total_columns(table)).where(*window).group_by(day)
         check_table = KnowledgeCheckUsageRow
-        check_totals = select(*_total_columns(check_table)).where(
-            check_table.started_at >= start, check_table.started_at < end
+        check_window = (check_table.started_at >= start, check_table.started_at < end)
+        check_totals = select(*_total_columns(check_table)).where(*check_window)
+        recent_checks = (
+            select(
+                check_table.id.label("usage_id"),
+                check_table.investigation_id,
+                InvestigationRow.service,
+                InvestigationRow.environment,
+                check_table.started_at,
+                check_table.total_tokens,
+                check_table.estimated_cost_usd,
+            )
+            .join(InvestigationRow, InvestigationRow.id == check_table.investigation_id)
+            .where(*check_window)
+            .order_by(check_table.started_at.desc(), check_table.id.desc())
+            .limit(5)
         )
         ranking = {
             "tokens": table.total_tokens,
@@ -92,19 +112,16 @@ class SqlAlchemyUsageReader:
                         for row in connection.execute(grouped).mappings()
                     }
                     leaders = [
-                        LargeAnalysis.model_validate(
-                            {
-                                **row,
-                                "started_at": row["started_at"].replace(tzinfo=UTC)
-                                if row["started_at"].tzinfo is None
-                                else row["started_at"],
-                            }
-                        )
+                        LargeAnalysis.model_validate(_call_values(row))
                         for row in connection.execute(largest).mappings()
                     ]
                     knowledge_check_totals = UsageTotals.model_validate(
                         dict(connection.execute(check_totals).mappings().one())
                     )
+                    recent_knowledge_check_calls = [
+                        KnowledgeCheckCall.model_validate(_call_values(row))
+                        for row in connection.execute(recent_checks).mappings()
+                    ]
             days = [start.date() + timedelta(days=index) for index in range(query.days)]
             daily = [by_day.get(day.isoformat(), UsageDay(day=day)) for day in days]
             totals = UsageTotals.model_validate(
@@ -124,6 +141,7 @@ class SqlAlchemyUsageReader:
                 daily=daily,
                 largest=leaders,
                 knowledge_check_totals=knowledge_check_totals,
+                recent_knowledge_check_calls=recent_knowledge_check_calls,
             )
         except (SQLAlchemyError, ValidationError) as exc:
             raise StorageError("Usage statistics could not be loaded") from exc

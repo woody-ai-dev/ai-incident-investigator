@@ -84,14 +84,21 @@ class UsageDay(UsageTotals):
     day: date
 
 
-class LargeAnalysis(UsageModel):
+class UsageCall(UsageModel):
     investigation_id: UUID
     service: str
     environment: str
     started_at: AwareDatetime
-    duration_ms: Count
     total_tokens: Count | None
     estimated_cost_usd: Money | None
+
+
+class LargeAnalysis(UsageCall):
+    duration_ms: Count
+
+
+class KnowledgeCheckCall(UsageCall):
+    usage_id: Annotated[int, Field(gt=0, strict=True)]
 
 
 class UsageDashboard(UsageModel):
@@ -102,6 +109,9 @@ class UsageDashboard(UsageModel):
     daily: list[UsageDay]
     largest: list[LargeAnalysis]
     knowledge_check_totals: UsageTotals
+    recent_knowledge_check_calls: list[KnowledgeCheckCall] = Field(
+        default_factory=list, max_length=5
+    )
 
 
 UsageSort = Literal["tokens", "cost", "duration"]
