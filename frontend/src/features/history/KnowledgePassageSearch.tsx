@@ -1,16 +1,22 @@
-import { lazy, Suspense, useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { searchInvestigationKnowledge, type KnowledgePassage } from "../../api/history";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import {
+  generateInvestigationKnowledgeChecks,
+  searchInvestigationKnowledge,
+  type KnowledgePassage,
+} from "../../api/history";
 import controls from "../../components/FormControls.module.css";
 import styles from "./History.module.css";
+import KnowledgeSuggestedChecks from "./KnowledgeSuggestedChecks";
 
-const KnowledgeSuggestedChecks = lazy(() => import("./KnowledgeSuggestedChecks"));
-
-type Result =
+type SearchResult =
   | { status: "idle" | "loading" }
   | { status: "error"; message: string }
-  | { status: "success"; passages: KnowledgePassage[] };
+  | { status: "success"; passages: KnowledgePassage[]; selected: ReadonlySet<string> };
 
-export function KnowledgePassageSearch({
+type GenerationResult =
+  { status: "idle" | "loading" | "saved" } | { status: "error"; message: string };
+
+export default function KnowledgePassageSearch({
   investigationId,
   onChecksSaved,
 }: {
@@ -20,7 +26,9 @@ export function KnowledgePassageSearch({
   const id = useId();
   const active = useRef<AbortController | null>(null);
   const [query, setQuery] = useState("");
-  const [result, setResult] = useState<Result>({ status: "idle" });
+  const [result, setResult] = useState<SearchResult>({ status: "idle" });
+  const [generation, setGeneration] = useState<GenerationResult>({ status: "idle" });
+  const generating = generation.status === "loading";
 
   useEffect(() => () => active.current?.abort(), []);
 
@@ -33,9 +41,16 @@ export function KnowledgePassageSearch({
     const timeout = window.setTimeout(() => controller.abort("timeout"), 30_000);
     active.current = controller;
     setResult({ status: "loading" });
+    setGeneration({ status: "idle" });
     try {
       const passages = await searchInvestigationKnowledge(investigationId, text, controller.signal);
-      if (!controller.signal.aborted) setResult({ status: "success", passages });
+      if (!controller.signal.aborted) {
+        setResult({
+          status: "success",
+          passages,
+          selected: new Set(passages.map((passage) => passage.id)),
+        });
+      }
     } catch (cause) {
       if (!controller.signal.aborted || controller.signal.reason === "timeout") {
         setResult({
@@ -46,6 +61,52 @@ export function KnowledgePassageSearch({
               : cause instanceof Error
                 ? cause.message
                 : "Could not search knowledge passages.",
+        });
+      }
+    } finally {
+      window.clearTimeout(timeout);
+      active.current = null;
+    }
+  }
+
+  function selectPassage(id: string, checked: boolean) {
+    if (active.current) return;
+    setResult((current) => {
+      if (current.status !== "success") return current;
+      const selected = new Set(current.selected);
+      if (checked) selected.add(id);
+      else selected.delete(id);
+      return { ...current, selected };
+    });
+    setGeneration({ status: "idle" });
+  }
+
+  async function generate() {
+    if (active.current || result.status !== "success" || result.selected.size === 0) return;
+    const passageIds = result.passages
+      .filter((passage) => result.selected.has(passage.id))
+      .map(({ id }) => id);
+
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort("timeout"), 30_000);
+    active.current = controller;
+    setGeneration({ status: "loading" });
+    try {
+      await generateInvestigationKnowledgeChecks(investigationId, passageIds, controller.signal);
+      if (!controller.signal.aborted) {
+        setGeneration({ status: "saved" });
+        onChecksSaved();
+      }
+    } catch (cause) {
+      if (!controller.signal.aborted || controller.signal.reason === "timeout") {
+        setGeneration({
+          status: "error",
+          message:
+            controller.signal.reason === "timeout"
+              ? "Check generation timed out."
+              : cause instanceof Error
+                ? cause.message
+                : "Could not generate suggested checks.",
         });
       }
     } finally {
@@ -71,7 +132,10 @@ export function KnowledgePassageSearch({
             maxLength={4000}
             required
           />
-          <button type="submit" disabled={!query.trim() || result.status === "loading"}>
+          <button
+            type="submit"
+            disabled={!query.trim() || result.status === "loading" || generating}
+          >
             Search passages
           </button>
         </div>
@@ -80,16 +144,19 @@ export function KnowledgePassageSearch({
       {result.status === "error" && <p role="alert">{result.message}</p>}
       {result.status === "success" &&
         (result.passages.length ? (
-          <Suspense fallback={<p role="status">Loading passages…</p>}>
-            <KnowledgeSuggestedChecks
-              investigationId={investigationId}
-              passages={result.passages}
-              onChecksSaved={onChecksSaved}
-            />
-          </Suspense>
+          <KnowledgeSuggestedChecks
+            passages={result.passages}
+            selected={result.selected}
+            generating={generating}
+            onSelect={selectPassage}
+            onGenerate={() => void generate()}
+          />
         ) : (
           <p role="status">No matching passages were found.</p>
         ))}
+      {generating && <p role="status">Generating suggested checks…</p>}
+      {generation.status === "error" && <p role="alert">{generation.message}</p>}
+      {generation.status === "saved" && <p role="status">Suggested checks saved.</p>}
     </>
   );
 }

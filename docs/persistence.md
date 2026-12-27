@@ -68,6 +68,9 @@ to the Usage dashboard.
 In the saved report, search results start selected. Clear the checkbox beside any
 passage you want to omit. Open a passage to read its text before choosing at least
 one passage for generation.
+Collapsing **Applicable knowledge** keeps the search and selection on the open
+report. A generation continues while the panel is collapsed, and the report
+loads the new saved result once the request succeeds.
 
 New snapshots include `generation_usage` with the saved generation's duration,
 model, token counts, and pricing information when available. Older snapshots

@@ -44,6 +44,11 @@ test("inspects and exports the saved checks and citations after reload", async (
   let searches = 0;
   let generations = 0;
   let savedReads = 0;
+  let generationSaved = false;
+  let releaseGeneration!: () => void;
+  const generationResponse = new Promise<void>((resolve) => {
+    releaseGeneration = resolve;
+  });
   const passageId = `chunk-${"a".repeat(64)}`;
   const passage = {
     id: passageId,
@@ -118,25 +123,29 @@ test("inspects and exports the saved checks and citations after reload", async (
     expect(route.request().postDataJSON()).toEqual({ query: "timeout" });
     return route.fulfill({ json: [passage, configuration] });
   });
-  await page.route(`**/api/investigations/${savedId}/knowledge-checks`, (route) => {
+  await page.route(`**/api/investigations/${savedId}/knowledge-checks`, async (route) => {
     if (route.request().method() === "GET") {
       savedReads += 1;
-      return generations > 0
+      return generationSaved
         ? route.fulfill({ json: snapshot })
         : route.fulfill({ body: "null", contentType: "application/json" });
     }
     generations += 1;
     expect(route.request().method()).toBe("POST");
     expect(route.request().postDataJSON()).toEqual({ passage_ids: [passageId] });
+    await generationResponse;
+    generationSaved = true;
     return route.fulfill({ json: recommendations });
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/investigations/${savedId}`);
-  await page.getByText("Applicable knowledge", { exact: true }).click();
+  const disclosure = page.getByText("Applicable knowledge", { exact: true });
+  await disclosure.click();
   const submit = page.getByRole("button", { name: "Search passages" });
   await expect(submit).toBeDisabled();
   await expect(page.getByRole("button", { name: "Export checks as JSON" })).toHaveCount(0);
-  await page.getByRole("textbox", { name: "Search query" }).fill("  timeout  ");
+  const query = page.getByRole("textbox", { name: "Search query" });
+  await query.fill("  timeout  ");
   expect(searches).toBe(0);
   await submit.click();
   const generate = page.getByRole("button", { name: "Generate suggested checks" });
@@ -157,7 +166,34 @@ test("inspects and exports the saved checks and citations after reload", async (
   await logs.check();
   await expect(page.getByText("1 of 2 passages selected")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await generate.click();
+  await expect.poll(() => savedReads).toBeGreaterThan(0);
+  const readsBeforeGeneration = savedReads;
+  try {
+    await generate.click();
+    await expect.poll(() => generations).toBe(1);
+    await expect(submit).toBeDisabled();
+    await query.press("Enter");
+    expect(searches).toBe(1);
+    await disclosure.click();
+    await expect(submit).toBeHidden();
+    await disclosure.click();
+    await expect(page.getByText("Generating suggested checks…")).toBeVisible();
+    await expect(submit).toBeDisabled();
+    await expect(generate).toBeDisabled();
+    await expect(logs).toBeChecked();
+    await expect(config).toBeDisabled();
+    await expect(config).not.toBeChecked();
+    await disclosure.click();
+    await expect(submit).toBeHidden();
+  } finally {
+    releaseGeneration();
+  }
+  await expect.poll(() => savedReads).toBeGreaterThan(readsBeforeGeneration);
+  await disclosure.click();
+  await expect(submit).toBeEnabled();
+  await expect(generate).toBeEnabled();
+  await expect(config).toBeEnabled();
+  await expect(config).not.toBeChecked();
   const saved = page.getByRole("region", { name: "Saved suggested checks" });
   await expect(saved.getByText("Inspect retained timeout logs.", { exact: true })).toBeVisible();
   await expect(saved.getByText("The report lacks configuration records.")).toBeVisible();

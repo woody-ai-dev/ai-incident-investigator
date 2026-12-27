@@ -2,9 +2,9 @@ import { lazy, Suspense, useCallback, useState } from "react";
 import { getInvestigationKnowledge } from "../../api/history";
 import type { EvidenceReferencesRenderer } from "../investigations/ReportView";
 import styles from "./History.module.css";
-import { KnowledgePassageSearch } from "./KnowledgePassageSearch";
 import { useReadResource } from "./useReadResource";
 
+const KnowledgePassageSearch = lazy(() => import("./KnowledgePassageSearch"));
 const SavedSuggestedChecks = lazy(() => import("./SavedSuggestedChecks"));
 
 export function ApplicableKnowledge({
@@ -14,12 +14,18 @@ export function ApplicableKnowledge({
   investigationId: string;
   renderEvidenceReferences: EvidenceReferencesRenderer;
 }) {
-  const [open, setOpen] = useState(false);
+  // Keep the request and selection alive when the disclosure is collapsed.
+  const [hasOpened, setHasOpened] = useState(false);
   const [revision, setRevision] = useState(0);
   return (
-    <details className={styles.card} onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <details
+      className={styles.card}
+      onToggle={(event) => {
+        if (event.currentTarget.open) setHasOpened(true);
+      }}
+    >
       <summary className={styles.knowledgeSummary}>Applicable knowledge</summary>
-      {open && (
+      {hasOpened && (
         <>
           <KnowledgeDocuments
             investigationId={investigationId}
@@ -77,7 +83,9 @@ function KnowledgeDocuments({
           </li>
         ))}
       </ul>
-      <KnowledgePassageSearch investigationId={investigationId} onChecksSaved={onChecksSaved} />
+      <Suspense fallback={<p role="status">Loading passage search…</p>}>
+        <KnowledgePassageSearch investigationId={investigationId} onChecksSaved={onChecksSaved} />
+      </Suspense>
     </>
   );
 }
