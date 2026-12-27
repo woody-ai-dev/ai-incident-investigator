@@ -16,7 +16,8 @@ observations with current application identity and health snapshots. Automated
 remediation is not implemented.
 
 The knowledge library supports document upload and review. Saved investigations
-can search applicable passages and generate cited suggested checks on demand.
+can search applicable passages, choose which ones to include, and generate cited
+suggested checks on demand.
 The knowledge CLI supports the same recommendation workflow from report exports.
 
 ## Tech stack

@@ -1,7 +1,6 @@
 import { lazy, Suspense, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { searchInvestigationKnowledge, type KnowledgePassage } from "../../api/history";
 import controls from "../../components/FormControls.module.css";
-import { sourceLabel } from "../knowledge/sourceLabel";
 import styles from "./History.module.css";
 
 const KnowledgeSuggestedChecks = lazy(() => import("./KnowledgeSuggestedChecks"));
@@ -79,37 +78,18 @@ export function KnowledgePassageSearch({
       </form>
       {result.status === "loading" && <p role="status">Searching approved passages…</p>}
       {result.status === "error" && <p role="alert">{result.message}</p>}
-      {result.status === "success" && (
-        <>
-          <p role="status">
-            {result.passages.length > 0
-              ? `Found ${result.passages.length} ${result.passages.length === 1 ? "passage" : "passages"}.`
-              : "No matching passages were found."}
-          </p>
-          <ul className={styles.knowledgePassages}>
-            {result.passages.map((passage) => (
-              <li key={passage.id}>
-                <details>
-                  <summary>{passage.section}</summary>
-                  <p className={styles.hint}>
-                    {passage.title} · Version {passage.version} · {sourceLabel(passage.location)}
-                  </p>
-                  <pre>{passage.content}</pre>
-                </details>
-              </li>
-            ))}
-          </ul>
-          {result.passages.length > 0 && (
-            <Suspense fallback={<p role="status">Loading check controls…</p>}>
-              <KnowledgeSuggestedChecks
-                investigationId={investigationId}
-                passages={result.passages}
-                onChecksSaved={onChecksSaved}
-              />
-            </Suspense>
-          )}
-        </>
-      )}
+      {result.status === "success" &&
+        (result.passages.length ? (
+          <Suspense fallback={<p role="status">Loading passages…</p>}>
+            <KnowledgeSuggestedChecks
+              investigationId={investigationId}
+              passages={result.passages}
+              onChecksSaved={onChecksSaved}
+            />
+          </Suspense>
+        ) : (
+          <p role="status">No matching passages were found.</p>
+        ))}
     </>
   );
 }

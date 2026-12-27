@@ -54,6 +54,13 @@ test("inspects and exports the saved checks and citations after reload", async (
     content: "<img src=x>\nInspect the timeout logs.",
     location: { kind: "markdown", start_line: 3, end_line: 4 },
   };
+  const configuration = {
+    ...passage,
+    id: `chunk-${"b".repeat(64)}`,
+    section: "Timeout configuration",
+    content: "Review retained timeout settings.",
+    location: { kind: "markdown", start_line: 8, end_line: 8 },
+  };
   const recommendations = {
     checks: [
       {
@@ -109,7 +116,7 @@ test("inspects and exports the saved checks and citations after reload", async (
     expect(route.request().method()).toBe("POST");
     expect(route.request().headers()["x-requested-with"]).toBe("XMLHttpRequest");
     expect(route.request().postDataJSON()).toEqual({ query: "timeout" });
-    return route.fulfill({ json: [passage] });
+    return route.fulfill({ json: [passage, configuration] });
   });
   await page.route(`**/api/investigations/${savedId}/knowledge-checks`, (route) => {
     if (route.request().method() === "GET") {
@@ -132,9 +139,25 @@ test("inspects and exports the saved checks and citations after reload", async (
   await page.getByRole("textbox", { name: "Search query" }).fill("  timeout  ");
   expect(searches).toBe(0);
   await submit.click();
-  await expect(page.getByRole("button", { name: "Generate suggested checks" })).toBeVisible();
+  const generate = page.getByRole("button", { name: "Generate suggested checks" });
+  const logs = page.getByRole("checkbox", { name: /Include Retained logs from/ });
+  const config = page.getByRole("checkbox", { name: /Include Timeout configuration from/ });
+  await expect(logs).toBeChecked();
+  await expect(config).toBeChecked();
+  await expect(page.getByText("2 of 2 passages selected")).toBeVisible();
+  await config.press("Space");
+  await expect(config).not.toBeChecked();
+  await page.getByText("Timeout configuration", { exact: false }).filter({ visible: true }).click();
+  await expect(page.getByText(configuration.content)).toBeVisible();
+  await expect(config).not.toBeChecked();
+  await logs.uncheck();
+  await expect(page.getByText("0 of 2 passages selected")).toBeVisible();
+  await expect(generate).toBeDisabled();
   expect(generations).toBe(0);
-  await page.getByRole("button", { name: "Generate suggested checks" }).click();
+  await logs.check();
+  await expect(page.getByText("1 of 2 passages selected")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await generate.click();
   const saved = page.getByRole("region", { name: "Saved suggested checks" });
   await expect(saved.getByText("Inspect retained timeout logs.", { exact: true })).toBeVisible();
   await expect(saved.getByText("The report lacks configuration records.")).toBeVisible();

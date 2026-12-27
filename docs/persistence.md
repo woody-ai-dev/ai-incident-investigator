@@ -64,6 +64,11 @@ suggestions. A successful generation updates the result and inserts any recorded
 model usage in the same transaction. When you generate suggestions again, the
 latest result replaces the previous one and its recorded usage remains available
 to the Usage dashboard.
+
+In the saved report, search results start selected. Clear the checkbox beside any
+passage you want to omit. Open a passage to read its text before choosing at least
+one passage for generation.
+
 New snapshots include `generation_usage` with the saved generation's duration,
 model, token counts, and pricing information when available. Older snapshots
 can be read with this field omitted.

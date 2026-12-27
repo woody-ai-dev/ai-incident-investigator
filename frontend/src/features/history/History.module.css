@@ -199,9 +199,41 @@ summary.knowledgeSummary {
   flex: 1 1 220px;
   min-width: 0;
 }
+.passageSelection {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.passageSelection legend {
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
 .knowledgePassages {
-  padding-left: 18px;
+  padding: 0;
+  list-style: none;
   overflow-wrap: anywhere;
+}
+.knowledgePassages li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+}
+.knowledgePassages input {
+  inline-size: 24px;
+  block-size: 24px;
+  margin: 0;
+}
+.knowledgePassages summary {
+  line-height: 24px;
+}
+.knowledgePassages summary small {
+  display: block;
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1.5;
 }
 .knowledgePassages li + li {
   margin-top: 8px;
