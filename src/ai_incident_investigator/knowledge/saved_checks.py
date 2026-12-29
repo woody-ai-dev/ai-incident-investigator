@@ -67,13 +67,11 @@ def generate_saved_knowledge_checks(
     cited = {
         passage_id for check in result.recommendations.checks for passage_id in check.knowledge_ids
     }
+    passages = tuple(KnowledgePassage.from_chunk(hit.chunk) for hit in context.chunks)
     return SavedKnowledgeChecks(
         configured_model=model,
         recommendations=result.recommendations,
         generation_usage=result.usage,
-        passages=tuple(
-            KnowledgePassage.from_chunk(hit.chunk)
-            for hit in context.chunks
-            if hit.chunk.id in cited
-        ),
+        passages=tuple(passage for passage in passages if passage.id in cited),
+        input_passages=tuple(passage.source() for passage in passages),
     )

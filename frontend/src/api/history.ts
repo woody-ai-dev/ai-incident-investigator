@@ -46,14 +46,16 @@ const applicableKnowledgeSchema = z
   .max(100);
 const errorDetailSchema = z.object({ detail: z.string() });
 const knowledgePassageId = z.string().regex(/^chunk-[a-f0-9]{64}$/);
-const knowledgePassageSchema = z.strictObject({
+const knowledgePassageSourceSchema = z.strictObject({
   id: knowledgePassageId,
   document_id: identifier,
   title: z.string().min(1).max(200),
   version: z.number().int().positive(),
   section: z.string().min(1).max(1000),
-  content: z.string().min(1).max(6000),
   location: sourceLocationSchema,
+});
+const knowledgePassageSchema = knowledgePassageSourceSchema.extend({
+  content: z.string().min(1).max(6000),
 });
 const knowledgePassagesSchema = z.array(knowledgePassageSchema).max(20);
 export type KnowledgePassage = z.infer<typeof knowledgePassageSchema>;
@@ -78,6 +80,7 @@ const savedKnowledgeChecksSchema = z.strictObject({
   recommendations: knowledgeRecommendationsSchema,
   passages: knowledgePassagesSchema,
   generation_usage: llmUsageSchema.optional(),
+  input_passages: z.array(knowledgePassageSourceSchema).min(1).max(20).optional(),
 });
 
 export function getSavedKnowledgeChecks(id: string, signal: AbortSignal) {

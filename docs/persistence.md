@@ -76,6 +76,12 @@ New snapshots include `generation_usage` with the saved generation's duration,
 model, token counts, and pricing information when available. Older snapshots
 can be read with this field omitted.
 
+The **Generation context** section and the JSON export record the selected
+passages in generation order as `input_passages`. Each entry identifies the
+document, version, section, and location. The cited excerpts still include their
+text in `passages`. Snapshots created before this was recorded omit
+`input_passages`.
+
 Migration `0005_knowledge_check_usage` imports usage from the latest result on each
 existing investigation when the snapshot contains `generation_usage`. Generations
 that were overwritten before the migration are outside the available history.

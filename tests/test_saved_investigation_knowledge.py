@@ -267,10 +267,11 @@ def test_generate_checks_revalidates_passages_before_calling_the_model(
     write_catalog(
         catalog,
         approved,
+        {**approved, "id": "escalation", "file": "knowledge/escalation.md"},
         {**approved, "id": "reference", "file": "knowledge/reference.md", "applicability": []},
         {**approved, "id": "other", "file": "knowledge/other.md", "environment": "production"},
     )
-    for filename in ("payment.md", "reference.md", "other.md"):
+    for filename in ("payment.md", "escalation.md", "reference.md", "other.md"):
         (catalog.parent / filename).write_text(
             "# Retained logs\n\nInspect the retained timeout logs.\n", encoding="utf-8"
         )
@@ -315,7 +316,8 @@ def test_generate_checks_revalidates_passages_before_calling_the_model(
     client = TestClient(app)
     report_url = f"/investigations/{saved_investigation.id}"
     url = f"{report_url}/knowledge-checks"
-    body = {"passage_ids": [chunks["payment-guide"]]}
+    selected = [chunks["escalation"], chunks["payment-guide"]]
+    body = {"passage_ids": selected}
     original = client.get(report_url).json()
 
     assert client.get(url).json() is None
@@ -335,7 +337,7 @@ def test_generate_checks_revalidates_passages_before_calling_the_model(
     assert response.json() == recommendation.model_dump(mode="json")
     payload = json.loads(calls[0])
     assert payload["evidence"] == original["report"]["evidence"]
-    assert payload["knowledge_context"]["chunks"][0]["knowledge_id"] == chunks["payment-guide"]
+    assert [item["knowledge_id"] for item in payload["knowledge_context"]["chunks"]] == selected
     assert client.get(report_url).json() == original
 
     (catalog.parent / "payment.md").write_text("# Revised guide", encoding="utf-8")
@@ -348,6 +350,10 @@ def test_generate_checks_revalidates_passages_before_calling_the_model(
     assert snapshot.headers["Cache-Control"] == "no-store"
     assert snapshot.json()["recommendations"] == recommendation.model_dump(mode="json")
     assert snapshot.json()["generation_usage"] == usage.model_dump(mode="json")
+    inputs = snapshot.json()["input_passages"]
+    assert [item["id"] for item in inputs] == selected
+    assert all("content" not in item for item in inputs)
     (passage,) = snapshot.json()["passages"]
+    assert inputs[1] == {key: value for key, value in passage.items() if key != "content"}
     assert passage["version"] == 3
     assert "Inspect the retained timeout logs." in passage["content"]
