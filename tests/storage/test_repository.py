@@ -90,6 +90,7 @@ def test_latest_knowledge_checks_round_trip_separately_from_report(
                 )
             ),
             passages=(passage,),
+            input_passages=(passage.source(),) if model == "latest-model" else None,
             generation_usage=(
                 LLMUsage(requested_model=model, started_at=record.created_at, duration_ms=1500)
                 if model == "latest-model"
@@ -102,6 +103,7 @@ def test_latest_knowledge_checks_round_trip_separately_from_report(
         assert reopened.get(record.id) == record
         if model == "first-model":
             assert "generation_usage" not in checks.model_dump(mode="json")
+            assert "input_passages" not in checks.model_dump(mode="json")
 
     with pytest.raises(StorageError, match="no longer exists"):
         store.save_knowledge_checks(uuid4(), checks)

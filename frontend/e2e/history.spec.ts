@@ -66,6 +66,13 @@ test("inspects and exports the saved checks and citations after reload", async (
     content: "Review retained timeout settings.",
     location: { kind: "markdown", start_line: 8, end_line: 8 },
   };
+  const escalation = {
+    ...passage,
+    id: `chunk-${"c".repeat(64)}`,
+    section: "Escalation policy",
+    content: "Check the escalation schedule.",
+    location: { kind: "markdown", start_line: 12, end_line: 12 },
+  };
   const recommendations = {
     checks: [
       {
@@ -83,6 +90,16 @@ test("inspects and exports the saved checks and citations after reload", async (
     configured_model: "fixture-model",
     recommendations,
     passages: [passage],
+    input_passages: [passage, escalation].map(
+      ({ id, document_id, title, version, section, location }) => ({
+        id,
+        document_id,
+        title,
+        version,
+        section,
+        location,
+      }),
+    ),
     generation_usage: {
       provider: "openai",
       requested_model: "fixture-model",
@@ -121,7 +138,7 @@ test("inspects and exports the saved checks and citations after reload", async (
     expect(route.request().method()).toBe("POST");
     expect(route.request().headers()["x-requested-with"]).toBe("XMLHttpRequest");
     expect(route.request().postDataJSON()).toEqual({ query: "timeout" });
-    return route.fulfill({ json: [passage, configuration] });
+    return route.fulfill({ json: [passage, configuration, escalation] });
   });
   await page.route(`**/api/investigations/${savedId}/knowledge-checks`, async (route) => {
     if (route.request().method() === "GET") {
@@ -132,7 +149,7 @@ test("inspects and exports the saved checks and citations after reload", async (
     }
     generations += 1;
     expect(route.request().method()).toBe("POST");
-    expect(route.request().postDataJSON()).toEqual({ passage_ids: [passageId] });
+    expect(route.request().postDataJSON()).toEqual({ passage_ids: [passageId, escalation.id] });
     await generationResponse;
     generationSaved = true;
     return route.fulfill({ json: recommendations });
@@ -151,20 +168,23 @@ test("inspects and exports the saved checks and citations after reload", async (
   const generate = page.getByRole("button", { name: "Generate suggested checks" });
   const logs = page.getByRole("checkbox", { name: /Include Retained logs from/ });
   const config = page.getByRole("checkbox", { name: /Include Timeout configuration from/ });
+  const policy = page.getByRole("checkbox", { name: /Include Escalation policy from/ });
   await expect(logs).toBeChecked();
   await expect(config).toBeChecked();
-  await expect(page.getByText("2 of 2 passages selected")).toBeVisible();
+  await expect(page.getByText("3 of 3 passages selected")).toBeVisible();
   await config.press("Space");
   await expect(config).not.toBeChecked();
   await page.getByText("Timeout configuration", { exact: false }).filter({ visible: true }).click();
   await expect(page.getByText(configuration.content)).toBeVisible();
   await expect(config).not.toBeChecked();
   await logs.uncheck();
-  await expect(page.getByText("0 of 2 passages selected")).toBeVisible();
+  await policy.uncheck();
+  await expect(page.getByText("0 of 3 passages selected")).toBeVisible();
   await expect(generate).toBeDisabled();
   expect(generations).toBe(0);
   await logs.check();
-  await expect(page.getByText("1 of 2 passages selected")).toBeVisible();
+  await policy.check();
+  await expect(page.getByText("2 of 3 passages selected")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await expect.poll(() => savedReads).toBeGreaterThan(0);
   const readsBeforeGeneration = savedReads;
@@ -204,6 +224,11 @@ test("inspects and exports the saved checks and citations after reload", async (
   await expect(saved.getByText("1,000 tokens")).toBeVisible();
   await expect(saved.getByText("$0.00155 estimated")).toBeVisible();
   await expect(saved.getByText("1.5 s")).toBeVisible();
+  await saved.getByText("Generation context (2 passages)").click();
+  await expect(saved.getByText(/Lines 3–4 · Cited/)).toBeVisible();
+  await expect(saved.getByText(/Escalation policy/)).toBeVisible();
+  await expect(saved.getByText(/Timeout configuration/)).toHaveCount(0);
+  await expect(saved.getByText(escalation.content)).toHaveCount(0);
   await saved.getByText(/Payment timeout guide · Version 3 · Lines 3–4/).click();
   await expect(saved.getByText(/<img src=x>/)).toBeVisible();
   const readsBeforeReview = savedReads;

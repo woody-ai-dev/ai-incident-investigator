@@ -69,7 +69,7 @@ class KnowledgeRecommendations(KnowledgeModel):
         return self
 
 
-class KnowledgePassage(KnowledgeModel):
+class KnowledgePassageSource(KnowledgeModel):
     model_config = ConfigDict(str_strip_whitespace=False)
 
     id: ChunkId
@@ -77,8 +77,11 @@ class KnowledgePassage(KnowledgeModel):
     title: NonEmptyText
     version: int = Field(ge=1)
     section: str
-    content: str
     location: SourceLocation
+
+
+class KnowledgePassage(KnowledgePassageSource):
+    content: str
 
     @classmethod
     def from_chunk(cls, chunk: RetrievalChunk) -> Self:
@@ -92,6 +95,9 @@ class KnowledgePassage(KnowledgeModel):
             location=chunk.source.location,
         )
 
+    def source(self) -> KnowledgePassageSource:
+        return KnowledgePassageSource.model_validate(self.model_dump(exclude={"content"}))
+
 
 class SavedKnowledgeChecks(KnowledgeModel):
     schema_version: Literal[1] = 1
@@ -100,6 +106,12 @@ class SavedKnowledgeChecks(KnowledgeModel):
     recommendations: KnowledgeRecommendations
     passages: tuple[KnowledgePassage, ...] = Field(max_length=20)
     generation_usage: LLMUsage | None = Field(default=None, exclude_if=lambda value: value is None)
+    input_passages: tuple[KnowledgePassageSource, ...] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=20,
+        exclude_if=lambda value: value is None,
+    )
 
     @model_validator(mode="after")
     def validate_citations(self) -> Self:
@@ -110,6 +122,12 @@ class SavedKnowledgeChecks(KnowledgeModel):
         }
         if len(self.passages) != len(cited) or {passage.id for passage in self.passages} != cited:
             raise ValueError("Saved passages must identify each cited passage exactly once")
+        if self.input_passages is not None:
+            sources = {source.id: source for source in self.input_passages}
+            if len(sources) != len(self.input_passages):
+                raise ValueError("Generation context contains duplicate passages")
+            if any(sources.get(passage.id) != passage.source() for passage in self.passages):
+                raise ValueError("Cited passages must match sources in the generation context")
         return self
 
 

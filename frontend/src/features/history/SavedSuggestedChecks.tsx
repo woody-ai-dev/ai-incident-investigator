@@ -36,7 +36,14 @@ export default function SavedSuggestedChecks({
   if (!result.data) return null;
 
   const snapshot = result.data;
-  const { recommendations, passages, configured_model, generated_at, generation_usage } = snapshot;
+  const {
+    recommendations,
+    passages,
+    configured_model,
+    generated_at,
+    generation_usage,
+    input_passages,
+  } = snapshot;
   const byId = new Map(passages.map((passage) => [passage.id, passage]));
   return (
     <section className={styles.knowledgeSearch} aria-labelledby="saved-suggested-checks">
@@ -61,6 +68,23 @@ export default function SavedSuggestedChecks({
         {!generation_usage && ` · ${configured_model}`}
       </p>
       <LLMUsageSummary usage={generation_usage} />
+      {input_passages && (
+        <details>
+          <summary className={styles.knowledgeSummary}>
+            Generation context ({input_passages.length}{" "}
+            {input_passages.length === 1 ? "passage" : "passages"})
+          </summary>
+          <ul className={styles.knowledgeCitations}>
+            {input_passages.map((source) => (
+              <li key={source.id}>
+                <strong>{source.title}</strong> · Version {source.version} · {source.section} ·{" "}
+                {sourceLabel(source.location)}
+                {byId.has(source.id) && " · Cited"}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       {recommendations.checks.length > 0 ? (
         <ol className={styles.knowledgeChecks}>
           {recommendations.checks.map((check, index) => (
