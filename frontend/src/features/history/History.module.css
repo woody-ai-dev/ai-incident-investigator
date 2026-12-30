@@ -262,6 +262,37 @@ summary.knowledgeSummary {
 .savedChecksHeader h2 {
   margin: 0;
 }
+.regenerateDialog {
+  width: min(440px, calc(100vw - 32px));
+  color: #243146;
+}
+.regenerateDialog::backdrop {
+  background: #18253666;
+}
+.regenerateDialog h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.regenerateDialog p {
+  margin: 12px 0 20px;
+  color: #526783;
+  font-size: 14px;
+  line-height: 1.7;
+}
+.regenerateActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.regenerateActions button:first-child {
+  min-height: 42px;
+  padding: 8px 12px;
+  border-radius: 7px;
+}
+.regenerateActions button:first-child:hover {
+  background: #edf3ff;
+}
 .knowledgeChecks > li + li {
   margin-top: 16px;
 }

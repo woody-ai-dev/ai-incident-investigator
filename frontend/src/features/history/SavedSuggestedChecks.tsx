@@ -1,41 +1,20 @@
-import { useCallback } from "react";
-import { getSavedKnowledgeChecks } from "../../api/history";
+import type { SavedKnowledgeChecks } from "../../api/history";
 import { downloadJson } from "../../utils/downloadJson";
 import type { EvidenceReferencesRenderer } from "../investigations/ReportView";
 import { sourceLabel } from "../knowledge/sourceLabel";
 import { LLMUsageSummary } from "../usage/LLMUsageSummary";
 import styles from "./History.module.css";
 import { savedTime } from "./presentation";
-import { useReadResource } from "./useReadResource";
 
 export default function SavedSuggestedChecks({
   investigationId,
-  revision,
+  snapshot,
   renderEvidenceReferences,
 }: {
   investigationId: string;
-  revision: number;
+  snapshot: SavedKnowledgeChecks;
   renderEvidenceReferences: EvidenceReferencesRenderer;
 }) {
-  const load = useCallback(
-    (signal: AbortSignal) => getSavedKnowledgeChecks(investigationId, signal),
-    [investigationId],
-  );
-  const result = useReadResource(`${investigationId}/${revision}`, load);
-  if (result.status === "loading") return <p role="status">Loading saved suggested checks…</p>;
-  if (result.status === "error") {
-    return (
-      <section className={styles.knowledgeSearch} aria-label="Saved suggested checks">
-        <p role="alert">{result.error.message}</p>
-        <button type="button" onClick={result.retry}>
-          Reload saved checks
-        </button>
-      </section>
-    );
-  }
-  if (!result.data) return null;
-
-  const snapshot = result.data;
   const {
     recommendations,
     passages,
