@@ -82,6 +82,7 @@ const savedKnowledgeChecksSchema = z.strictObject({
   generation_usage: llmUsageSchema.optional(),
   input_passages: z.array(knowledgePassageSourceSchema).min(1).max(20).optional(),
 });
+export type SavedKnowledgeChecks = z.infer<typeof savedKnowledgeChecksSchema>;
 
 export function getSavedKnowledgeChecks(id: string, signal: AbortSignal) {
   return requestHistory(

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useState } from "react";
-import { getInvestigationKnowledge } from "../../api/history";
+import { getInvestigationKnowledge, getSavedKnowledgeChecks } from "../../api/history";
 import type { EvidenceReferencesRenderer } from "../investigations/ReportView";
 import styles from "./History.module.css";
 import { useReadResource } from "./useReadResource";
@@ -16,7 +16,6 @@ export function ApplicableKnowledge({
 }) {
   // Keep the request and selection alive when the disclosure is collapsed.
   const [hasOpened, setHasOpened] = useState(false);
-  const [revision, setRevision] = useState(0);
   return (
     <details
       className={styles.card}
@@ -26,29 +25,64 @@ export function ApplicableKnowledge({
     >
       <summary className={styles.knowledgeSummary}>Applicable knowledge</summary>
       {hasOpened && (
-        <>
-          <KnowledgeDocuments
-            investigationId={investigationId}
-            onChecksSaved={() => setRevision((value) => value + 1)}
-          />
-          <Suspense fallback={<p role="status">Loading saved suggested checks…</p>}>
-            <SavedSuggestedChecks
-              investigationId={investigationId}
-              revision={revision}
-              renderEvidenceReferences={renderEvidenceReferences}
-            />
-          </Suspense>
-        </>
+        <KnowledgeContent
+          investigationId={investigationId}
+          renderEvidenceReferences={renderEvidenceReferences}
+        />
       )}
     </details>
   );
 }
 
+function KnowledgeContent({
+  investigationId,
+  renderEvidenceReferences,
+}: {
+  investigationId: string;
+  renderEvidenceReferences: EvidenceReferencesRenderer;
+}) {
+  const load = useCallback(
+    (signal: AbortSignal) => getSavedKnowledgeChecks(investigationId, signal),
+    [investigationId],
+  );
+  const saved = useReadResource(investigationId, load);
+
+  return (
+    <>
+      <KnowledgeDocuments
+        investigationId={investigationId}
+        hasSavedChecks={saved.status === "success" ? saved.data !== null : undefined}
+        onChecksSaved={saved.retry}
+      />
+      {saved.status === "loading" && <p role="status">Loading saved suggested checks…</p>}
+      {saved.status === "error" && (
+        <section className={styles.knowledgeSearch} aria-label="Saved suggested checks">
+          <p role="alert">{saved.error.message}</p>
+          <button type="button" onClick={saved.retry}>
+            Reload saved checks
+          </button>
+        </section>
+      )}
+      {saved.status === "success" && saved.data && (
+        <Suspense fallback={<p role="status">Loading saved suggested checks…</p>}>
+          <SavedSuggestedChecks
+            investigationId={investigationId}
+            snapshot={saved.data}
+            renderEvidenceReferences={renderEvidenceReferences}
+          />
+        </Suspense>
+      )}
+    </>
+  );
+}
+
 function KnowledgeDocuments({
   investigationId,
+  hasSavedChecks,
   onChecksSaved,
 }: {
   investigationId: string;
+  hasSavedChecks: boolean | undefined;
   onChecksSaved: () => void;
 }) {
   const load = useCallback(
@@ -84,7 +118,11 @@ function KnowledgeDocuments({
         ))}
       </ul>
       <Suspense fallback={<p role="status">Loading passage search…</p>}>
-        <KnowledgePassageSearch investigationId={investigationId} onChecksSaved={onChecksSaved} />
+        <KnowledgePassageSearch
+          investigationId={investigationId}
+          hasSavedChecks={hasSavedChecks}
+          onChecksSaved={onChecksSaved}
+        />
       </Suspense>
     </>
   );

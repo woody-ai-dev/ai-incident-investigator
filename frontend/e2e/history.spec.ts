@@ -211,7 +211,9 @@ test("inspects and exports the saved checks and citations after reload", async (
   await expect.poll(() => savedReads).toBeGreaterThan(readsBeforeGeneration);
   await disclosure.click();
   await expect(submit).toBeEnabled();
-  await expect(generate).toBeEnabled();
+  await expect(
+    page.getByRole("button", { name: "Regenerate suggested checks", exact: true }),
+  ).toBeEnabled();
   await expect(config).toBeEnabled();
   await expect(config).not.toBeChecked();
   const saved = page.getByRole("region", { name: "Saved suggested checks" });
@@ -254,6 +256,84 @@ test("inspects and exports the saved checks and citations after reload", async (
   expect(savedReads).toBe(readsBeforeReview);
   expect(generations).toBe(1);
   expect(searches).toBe(1);
+});
+
+test("confirms regeneration before replacing the saved checks", async ({ page }) => {
+  const passage = {
+    id: `chunk-${"a".repeat(64)}`,
+    document_id: "payment-guide",
+    title: "Payment timeout guide",
+    version: 3,
+    section: "Retained logs",
+    content: "Inspect the retained timeout logs.",
+    location: { kind: "markdown", start_line: 3, end_line: 4 },
+  };
+  const previous = { checks: [], limitations: ["Previous saved result."] };
+  const replacement = { checks: [], limitations: ["New saved result."] };
+  let recommendations = previous;
+  let requests = 0;
+  await page.route(`**/api/investigations/${savedId}`, (route) =>
+    route.fulfill({ json: savedInvestigation }),
+  );
+  await page.route(`**/api/investigations/${savedId}/knowledge-documents`, (route) =>
+    route.fulfill({
+      json: [{ id: passage.document_id, title: passage.title, version: passage.version }],
+    }),
+  );
+  await page.route(`**/api/investigations/${savedId}/knowledge-passages/search`, (route) =>
+    route.fulfill({ json: [passage] }),
+  );
+  await page.route(`**/api/investigations/${savedId}/knowledge-checks`, (route) => {
+    if (route.request().method() === "GET") {
+      return route.fulfill({
+        json: {
+          schema_version: 1,
+          generated_at: "2026-12-19T10:00:00Z",
+          configured_model: "fixture-model",
+          recommendations,
+          passages: [],
+        },
+      });
+    }
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON()).toEqual({ passage_ids: [passage.id] });
+    requests += 1;
+    if (requests === 1) {
+      return route.fulfill({ status: 502, json: { detail: "Model request failed." } });
+    }
+    recommendations = replacement;
+    return route.fulfill({ json: recommendations });
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/investigations/${savedId}`);
+  await page.getByText("Applicable knowledge", { exact: true }).click();
+  const saved = page.getByRole("region", { name: "Saved suggested checks" });
+  await expect(saved.getByText(previous.limitations[0]!)).toBeVisible();
+  await page.getByRole("textbox", { name: "Search query" }).fill("timeout");
+  await page.getByRole("button", { name: "Search passages" }).click();
+
+  const regenerate = page.getByRole("button", { name: "Regenerate suggested checks", exact: true });
+  const dialog = page.getByRole("dialog", { name: "Generate new suggested checks?" });
+  await regenerate.click();
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(regenerate).toBeFocused();
+  await expect(page.getByRole("checkbox", { name: /Include Retained logs/ })).toBeChecked();
+  await expect(saved.getByText(previous.limitations[0]!)).toBeVisible();
+  expect(requests).toBe(0);
+
+  await regenerate.click();
+  await dialog.getByRole("button", { name: "Generate new checks" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Model request failed.");
+  await expect(saved.getByText(previous.limitations[0]!)).toBeVisible();
+  expect(requests).toBe(1);
+
+  await regenerate.click();
+  await dialog.getByRole("button", { name: "Generate new checks" }).click();
+  await expect(saved.getByText(replacement.limitations[0]!)).toBeVisible();
+  expect(requests).toBe(2);
 });
 
 test("opens a saved report after creation, reloads its URL and never repeats analysis", async ({

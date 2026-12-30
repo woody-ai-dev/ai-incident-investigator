@@ -7,6 +7,7 @@ import {
 import controls from "../../components/FormControls.module.css";
 import styles from "./History.module.css";
 import KnowledgeSuggestedChecks from "./KnowledgeSuggestedChecks";
+import { RegenerateChecksDialog } from "./RegenerateChecksDialog";
 
 type SearchResult =
   | { status: "idle" | "loading" }
@@ -18,9 +19,11 @@ type GenerationResult =
 
 export default function KnowledgePassageSearch({
   investigationId,
+  hasSavedChecks,
   onChecksSaved,
 }: {
   investigationId: string;
+  hasSavedChecks: boolean | undefined;
   onChecksSaved: () => void;
 }) {
   const id = useId();
@@ -28,6 +31,7 @@ export default function KnowledgePassageSearch({
   const [query, setQuery] = useState("");
   const [result, setResult] = useState<SearchResult>({ status: "idle" });
   const [generation, setGeneration] = useState<GenerationResult>({ status: "idle" });
+  const [confirming, setConfirming] = useState(false);
   const generating = generation.status === "loading";
 
   useEffect(() => () => active.current?.abort(), []);
@@ -115,6 +119,15 @@ export default function KnowledgePassageSearch({
     }
   }
 
+  function requestGeneration() {
+    if (active.current) return;
+    if (hasSavedChecks === false) {
+      void generate();
+    } else {
+      setConfirming(true);
+    }
+  }
+
   return (
     <>
       <form className={styles.knowledgeSearch} onSubmit={(event) => void search(event)}>
@@ -148,8 +161,9 @@ export default function KnowledgePassageSearch({
             passages={result.passages}
             selected={result.selected}
             generating={generating}
+            hasSavedChecks={hasSavedChecks === true}
             onSelect={selectPassage}
-            onGenerate={() => void generate()}
+            onGenerate={requestGeneration}
           />
         ) : (
           <p role="status">No matching passages were found.</p>
@@ -157,6 +171,15 @@ export default function KnowledgePassageSearch({
       {generating && <p role="status">Generating suggested checks…</p>}
       {generation.status === "error" && <p role="alert">{generation.message}</p>}
       {generation.status === "saved" && <p role="status">Suggested checks saved.</p>}
+      {confirming && (
+        <RegenerateChecksDialog
+          onDismiss={() => setConfirming(false)}
+          onConfirm={() => {
+            setConfirming(false);
+            void generate();
+          }}
+        />
+      )}
     </>
   );
 }
