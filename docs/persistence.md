@@ -66,6 +66,9 @@ latest result replaces the previous one and its recorded usage remains available
 to the Usage dashboard.
 The saved report asks for confirmation before replacing an existing result.
 Cancel keeps the selected passages and the saved result available.
+If the generation request fails or times out, select **Check saved result** to
+read the latest stored checks. The previously loaded result remains available
+while the report checks for an update.
 
 In the saved report, search results start selected. Clear the checkbox beside any
 passage you want to omit. Open a passage to read its text before choosing at least

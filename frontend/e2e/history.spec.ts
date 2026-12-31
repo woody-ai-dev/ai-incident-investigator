@@ -270,8 +270,13 @@ test("confirms regeneration before replacing the saved checks", async ({ page })
   };
   const previous = { checks: [], limitations: ["Previous saved result."] };
   const replacement = { checks: [], limitations: ["New saved result."] };
+  const recovered = { checks: [], limitations: ["Saved before the connection closed."] };
   let recommendations = previous;
   let requests = 0;
+  let releaseRead!: () => void;
+  const savedRead = new Promise<void>((resolve) => {
+    releaseRead = resolve;
+  });
   await page.route(`**/api/investigations/${savedId}`, (route) =>
     route.fulfill({ json: savedInvestigation }),
   );
@@ -283,8 +288,9 @@ test("confirms regeneration before replacing the saved checks", async ({ page })
   await page.route(`**/api/investigations/${savedId}/knowledge-passages/search`, (route) =>
     route.fulfill({ json: [passage] }),
   );
-  await page.route(`**/api/investigations/${savedId}/knowledge-checks`, (route) => {
+  await page.route(`**/api/investigations/${savedId}/knowledge-checks`, async (route) => {
     if (route.request().method() === "GET") {
+      if (recommendations === recovered) await savedRead;
       return route.fulfill({
         json: {
           schema_version: 1,
@@ -300,6 +306,10 @@ test("confirms regeneration before replacing the saved checks", async ({ page })
     requests += 1;
     if (requests === 1) {
       return route.fulfill({ status: 502, json: { detail: "Model request failed." } });
+    }
+    if (requests === 3) {
+      recommendations = recovered;
+      return route.abort();
     }
     recommendations = replacement;
     return route.fulfill({ json: recommendations });
@@ -334,6 +344,20 @@ test("confirms regeneration before replacing the saved checks", async ({ page })
   await dialog.getByRole("button", { name: "Generate new checks" }).click();
   await expect(saved.getByText(replacement.limitations[0]!)).toBeVisible();
   expect(requests).toBe(2);
+
+  try {
+    await regenerate.click();
+    await dialog.getByRole("button", { name: "Generate new checks" }).click();
+    await expect(page.getByRole("alert")).toContainText("before the result was confirmed");
+    await page.getByRole("button", { name: "Check saved result", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Checking saved result…" })).toBeDisabled();
+    await expect(saved.getByText(replacement.limitations[0]!)).toBeVisible();
+    await expect(saved.getByRole("button", { name: "Export checks as JSON" })).toBeEnabled();
+  } finally {
+    releaseRead();
+  }
+  await expect(saved.getByText(recovered.limitations[0]!)).toBeVisible();
+  expect(requests).toBe(3);
 });
 
 test("opens a saved report after creation, reloads its URL and never repeats analysis", async ({

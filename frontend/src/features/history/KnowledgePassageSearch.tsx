@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { ApiError } from "../../api/client";
 import {
   generateInvestigationKnowledgeChecks,
   searchInvestigationKnowledge,
@@ -20,11 +21,13 @@ type GenerationResult =
 export default function KnowledgePassageSearch({
   investigationId,
   hasSavedChecks,
-  onChecksSaved,
+  savedChecksLoading,
+  reloadSavedChecks,
 }: {
   investigationId: string;
   hasSavedChecks: boolean | undefined;
-  onChecksSaved: () => void;
+  savedChecksLoading: boolean;
+  reloadSavedChecks: () => void;
 }) {
   const id = useId();
   const active = useRef<AbortController | null>(null);
@@ -99,18 +102,13 @@ export default function KnowledgePassageSearch({
       await generateInvestigationKnowledgeChecks(investigationId, passageIds, controller.signal);
       if (!controller.signal.aborted) {
         setGeneration({ status: "saved" });
-        onChecksSaved();
+        reloadSavedChecks();
       }
     } catch (cause) {
       if (!controller.signal.aborted || controller.signal.reason === "timeout") {
         setGeneration({
           status: "error",
-          message:
-            controller.signal.reason === "timeout"
-              ? "Check generation timed out."
-              : cause instanceof Error
-                ? cause.message
-                : "Could not generate suggested checks.",
+          message: generationErrorMessage(cause, controller.signal.reason === "timeout"),
         });
       }
     } finally {
@@ -169,7 +167,14 @@ export default function KnowledgePassageSearch({
           <p role="status">No matching passages were found.</p>
         ))}
       {generating && <p role="status">Generating suggested checks…</p>}
-      {generation.status === "error" && <p role="alert">{generation.message}</p>}
+      {generation.status === "error" && (
+        <>
+          <p role="alert">{generation.message}</p>
+          <button type="button" disabled={savedChecksLoading} onClick={reloadSavedChecks}>
+            {savedChecksLoading ? "Checking saved result…" : "Check saved result"}
+          </button>
+        </>
+      )}
       {generation.status === "saved" && <p role="status">Suggested checks saved.</p>}
       {confirming && (
         <RegenerateChecksDialog
@@ -182,4 +187,14 @@ export default function KnowledgePassageSearch({
       )}
     </>
   );
+}
+
+function generationErrorMessage(error: unknown, timedOut: boolean) {
+  if (timedOut) {
+    return "The generation request timed out. Check the saved result before trying again.";
+  }
+  if (error instanceof ApiError && error.status === null) {
+    return "The request ended before the result was confirmed. Check the saved result before trying again.";
+  }
+  return error instanceof Error ? error.message : "Could not generate suggested checks.";
 }
