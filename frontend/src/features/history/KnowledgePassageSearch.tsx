@@ -22,11 +22,13 @@ export default function KnowledgePassageSearch({
   investigationId,
   hasSavedChecks,
   savedChecksLoading,
+  savedChecksTag,
   reloadSavedChecks,
 }: {
   investigationId: string;
   hasSavedChecks: boolean | undefined;
   savedChecksLoading: boolean;
+  savedChecksTag: string | null | undefined;
   reloadSavedChecks: () => void;
 }) {
   const id = useId();
@@ -34,7 +36,7 @@ export default function KnowledgePassageSearch({
   const [query, setQuery] = useState("");
   const [result, setResult] = useState<SearchResult>({ status: "idle" });
   const [generation, setGeneration] = useState<GenerationResult>({ status: "idle" });
-  const [confirming, setConfirming] = useState(false);
+  const [confirmation, setConfirmation] = useState<{ etag: string | null } | null>(null);
   const generating = generation.status === "loading";
 
   useEffect(() => () => active.current?.abort(), []);
@@ -88,7 +90,7 @@ export default function KnowledgePassageSearch({
     setGeneration({ status: "idle" });
   }
 
-  async function generate() {
+  async function generate(etag: string | null) {
     if (active.current || result.status !== "success" || result.selected.size === 0) return;
     const passageIds = result.passages
       .filter((passage) => result.selected.has(passage.id))
@@ -99,7 +101,12 @@ export default function KnowledgePassageSearch({
     active.current = controller;
     setGeneration({ status: "loading" });
     try {
-      await generateInvestigationKnowledgeChecks(investigationId, passageIds, controller.signal);
+      await generateInvestigationKnowledgeChecks(
+        investigationId,
+        passageIds,
+        controller.signal,
+        etag,
+      );
       if (!controller.signal.aborted) {
         setGeneration({ status: "saved" });
         reloadSavedChecks();
@@ -118,11 +125,11 @@ export default function KnowledgePassageSearch({
   }
 
   function requestGeneration() {
-    if (active.current) return;
+    if (active.current || savedChecksTag === undefined) return;
     if (hasSavedChecks === false) {
-      void generate();
+      void generate(savedChecksTag);
     } else {
-      setConfirming(true);
+      setConfirmation({ etag: savedChecksTag });
     }
   }
 
@@ -160,6 +167,7 @@ export default function KnowledgePassageSearch({
             selected={result.selected}
             generating={generating}
             hasSavedChecks={hasSavedChecks === true}
+            generationReady={savedChecksTag !== undefined}
             onSelect={selectPassage}
             onGenerate={requestGeneration}
           />
@@ -176,12 +184,12 @@ export default function KnowledgePassageSearch({
         </>
       )}
       {generation.status === "saved" && <p role="status">Suggested checks saved.</p>}
-      {confirming && (
+      {confirmation && (
         <RegenerateChecksDialog
-          onDismiss={() => setConfirming(false)}
+          onDismiss={() => setConfirmation(null)}
           onConfirm={() => {
-            setConfirming(false);
-            void generate();
+            setConfirmation(null);
+            void generate(confirmation.etag);
           }}
         />
       )}

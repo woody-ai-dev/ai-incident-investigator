@@ -12,7 +12,11 @@ from ai_incident_investigator.investigations.history import (
     InvestigationQuery,
     InvestigationSummary,
 )
-from ai_incident_investigator.investigations.ports import StorageError
+from ai_incident_investigator.investigations.ports import (
+    KnowledgeChecksConflict,
+    StorageError,
+    StoredKnowledgeChecks,
+)
 from ai_incident_investigator.investigations.records import StoredInvestigation
 from ai_incident_investigator.knowledge.recommendations import SavedKnowledgeChecks
 from ai_incident_investigator.storage.models import (
@@ -31,7 +35,11 @@ class SqlAlchemyInvestigationStore:
         try:
             with self._sessions() as session:
                 session.execute(
-                    select(InvestigationRow, InvestigationRow.knowledge_checks_payload).limit(0)
+                    select(
+                        InvestigationRow,
+                        InvestigationRow.knowledge_checks_payload,
+                        InvestigationRow.knowledge_checks_revision,
+                    ).limit(0)
                 )
                 session.execute(select(LLMUsageRow).limit(0))
                 session.execute(select(KnowledgeCheckUsageRow).limit(0))
@@ -93,28 +101,50 @@ class SqlAlchemyInvestigationStore:
         except (SQLAlchemyError, ValidationError) as exc:
             raise StorageError("Investigation could not be loaded") from exc
 
-    def get_knowledge_checks(self, investigation_id: UUID) -> SavedKnowledgeChecks | None:
+    def get_knowledge_checks(self, investigation_id: UUID) -> StoredKnowledgeChecks:
         try:
             with self._sessions() as session:
-                payload = session.scalar(
-                    select(InvestigationRow.knowledge_checks_payload).where(
-                        InvestigationRow.id == investigation_id
-                    )
+                row = session.execute(
+                    select(
+                        InvestigationRow.knowledge_checks_payload,
+                        InvestigationRow.knowledge_checks_revision,
+                    ).where(InvestigationRow.id == investigation_id)
+                ).one_or_none()
+                if row is None:
+                    raise StorageError("Investigation no longer exists")
+                payload, revision = row
+                snapshot = (
+                    SavedKnowledgeChecks.model_validate(payload) if payload is not None else None
                 )
-                return SavedKnowledgeChecks.model_validate(payload) if payload is not None else None
+                return StoredKnowledgeChecks(snapshot=snapshot, revision=revision)
         except (SQLAlchemyError, ValidationError) as exc:
             raise StorageError("Saved knowledge checks could not be loaded") from exc
 
-    def save_knowledge_checks(self, investigation_id: UUID, checks: SavedKnowledgeChecks) -> None:
+    def save_knowledge_checks(
+        self,
+        investigation_id: UUID,
+        checks: SavedKnowledgeChecks,
+        *,
+        expected_revision: int | None = None,
+    ) -> None:
+        revision = InvestigationRow.knowledge_checks_revision
+        statement = (
+            update(InvestigationRow)
+            .where(InvestigationRow.id == investigation_id)
+            .values(
+                knowledge_checks_payload=checks.model_dump(mode="json"),
+                knowledge_checks_revision=revision + 1,
+            )
+            .returning(InvestigationRow.id)
+        )
+        if expected_revision is not None:
+            statement = statement.where(revision == expected_revision)
         try:
             with self._sessions.begin() as session:
-                updated = session.scalar(
-                    update(InvestigationRow)
-                    .where(InvestigationRow.id == investigation_id)
-                    .values(knowledge_checks_payload=checks.model_dump(mode="json"))
-                    .returning(InvestigationRow.id)
-                )
+                updated = session.scalar(statement)
                 if updated is None:
+                    if expected_revision is not None:
+                        raise KnowledgeChecksConflict("Saved checks changed during generation")
                     raise StorageError("Investigation no longer exists")
                 if checks.generation_usage is not None:
                     session.add(

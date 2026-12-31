@@ -2,7 +2,7 @@ import logging
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from pydantic import Field, ValidationError, field_validator
 
 from ai_incident_investigator.dependencies import (
@@ -14,7 +14,11 @@ from ai_incident_investigator.dependencies import (
 )
 from ai_incident_investigator.investigations.analysis import Analyzer
 from ai_incident_investigator.investigations.history import InvestigationPage, InvestigationQuery
-from ai_incident_investigator.investigations.ports import InvestigationStore, StorageError
+from ai_incident_investigator.investigations.ports import (
+    InvestigationStore,
+    KnowledgeChecksConflict,
+    StorageError,
+)
 from ai_incident_investigator.investigations.records import StoredInvestigation
 from ai_incident_investigator.investigations.reports import InvestigationReport
 from ai_incident_investigator.investigations.schemas import InvestigationRequest
@@ -53,6 +57,7 @@ from ai_incident_investigator.sources.metrics import MetricsCollector
 
 router = APIRouter(prefix="/investigations", tags=["investigations"])
 logger = logging.getLogger(__name__)
+CHECKS_CHANGED = "Saved suggested checks changed. Check the saved result before generating again."
 
 
 class ApplicableKnowledgeDocument(KnowledgeModel):
@@ -256,6 +261,7 @@ def suggest_investigation_knowledge_checks(
     settings: Annotated[Settings, Depends(get_settings)],
     store: Annotated[InvestigationStore | None, Depends(get_investigation_store)],
     response: Response,
+    if_match: Annotated[str | None, Header(description="The ETag of the saved checks.")] = None,
 ) -> KnowledgeRecommendations:
     if request.headers.get("X-Requested-With") != "XMLHttpRequest":
         raise HTTPException(status_code=403, detail="Generation requires X-Requested-With.")
@@ -267,6 +273,14 @@ def suggest_investigation_knowledge_checks(
         raise HTTPException(status_code=503, detail="Investigation storage is not configured.")
 
     investigation = _export_saved_investigation(record)
+    try:
+        current = store.get_knowledge_checks(record.id)
+    except StorageError:
+        raise HTTPException(
+            status_code=503, detail="Saved suggested checks could not be loaded."
+        ) from None
+    if if_match is not None and if_match != f'"{current.revision}"':
+        raise HTTPException(status_code=412, detail=CHECKS_CHANGED)
     try:
         result = generate_saved_knowledge_checks(
             settings.knowledge_root,
@@ -284,7 +298,9 @@ def suggest_investigation_knowledge_checks(
             status_code=503, detail="Could not prepare the approved knowledge for generation."
         ) from None
     try:
-        store.save_knowledge_checks(record.id, result)
+        store.save_knowledge_checks(record.id, result, expected_revision=current.revision)
+    except KnowledgeChecksConflict:
+        raise HTTPException(status_code=412, detail=CHECKS_CHANGED) from None
     except StorageError:
         raise HTTPException(
             status_code=503, detail="Suggested checks could not be saved."
@@ -308,4 +324,5 @@ def get_saved_knowledge_checks(
             status_code=503, detail="Saved suggested checks could not be loaded."
         ) from None
     response.headers["Cache-Control"] = "no-store"
-    return result
+    response.headers["ETag"] = f'"{result.revision}"'
+    return result.snapshot

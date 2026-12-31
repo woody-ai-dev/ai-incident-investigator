@@ -51,10 +51,10 @@ function KnowledgeContent({
   );
   const saved = useReadResource(investigationId, load);
   const [lastSnapshot, setLastSnapshot] = useState<SavedKnowledgeChecks | null>(null);
-  if (saved.status === "success" && saved.data !== lastSnapshot) {
-    setLastSnapshot(saved.data);
+  if (saved.status === "success" && saved.data.snapshot !== lastSnapshot) {
+    setLastSnapshot(saved.data.snapshot);
   }
-  const snapshot = saved.status === "success" ? saved.data : lastSnapshot;
+  const snapshot = saved.status === "success" ? saved.data.snapshot : lastSnapshot;
 
   return (
     <>
@@ -62,6 +62,7 @@ function KnowledgeContent({
         investigationId={investigationId}
         hasSavedChecks={snapshot ? true : saved.status === "success" ? false : undefined}
         savedChecksLoading={saved.status === "loading"}
+        savedChecksTag={saved.status === "success" ? saved.data.etag : undefined}
         reloadSavedChecks={saved.retry}
       />
       {saved.status === "loading" && <p role="status">Loading saved suggested checks…</p>}
@@ -90,11 +91,13 @@ function KnowledgeDocuments({
   investigationId,
   hasSavedChecks,
   savedChecksLoading,
+  savedChecksTag,
   reloadSavedChecks,
 }: {
   investigationId: string;
   hasSavedChecks: boolean | undefined;
   savedChecksLoading: boolean;
+  savedChecksTag: string | null | undefined;
   reloadSavedChecks: () => void;
 }) {
   const load = useCallback(
@@ -134,6 +137,7 @@ function KnowledgeDocuments({
           investigationId={investigationId}
           hasSavedChecks={hasSavedChecks}
           savedChecksLoading={savedChecksLoading}
+          savedChecksTag={savedChecksTag}
           reloadSavedChecks={reloadSavedChecks}
         />
       </Suspense>

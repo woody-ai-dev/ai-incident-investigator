@@ -7,7 +7,7 @@ from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, update
+from sqlalchemy import Engine, insert, update
 
 from ai_incident_investigator.dependencies import get_investigation_store
 from ai_incident_investigator.investigations.history import (
@@ -185,15 +185,26 @@ def test_history_storage_errors_do_not_expose_details(app: FastAPI) -> None:
 
 def test_upgrade_adds_history_index_without_changing_snapshots(storage_engine: Engine) -> None:
     config = Config(str(Path(__file__).resolve().parents[2] / "alembic.ini"))
+    original = snapshot(number=1)
     with storage_engine.begin() as connection:
         config.attributes["connection"] = connection
         command.downgrade(config, "0001_investigations")
-    store = SqlAlchemyInvestigationStore(storage_engine)
-    original = snapshot(number=1)
-    store.save(original)
-    with storage_engine.begin() as connection:
-        config.attributes["connection"] = connection
+        connection.execute(
+            insert(InvestigationRow)
+            .inline()
+            .values(
+                id=original.id,
+                created_at=original.created_at,
+                schema_version=original.schema_version,
+                service=original.request.service,
+                environment=original.request.environment,
+                duration_ms=original.duration_ms,
+                request_payload=original.request.model_dump(mode="json"),
+                report_payload=original.report.model_dump(mode="json"),
+            )
+        )
         command.upgrade(config, "head")
+    store = SqlAlchemyInvestigationStore(storage_engine)
     assert store.get(original.id) == original
     assert [item.id for item in store.list_investigations(InvestigationQuery()).items] == [
         original.id

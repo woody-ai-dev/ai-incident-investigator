@@ -39,8 +39,10 @@ prevents startup. Without `DATABASE_URL`, the original nonpersistent demo remain
 available.
 
 Migration `0004_saved_knowledge_checks` adds storage for the latest successful
-set of suggested checks and its cited excerpts. Apply `alembic upgrade head`
-before starting the updated backend against an existing database.
+set of suggested checks and its cited excerpts. Migration
+`0006_knowledge_check_revision` gives existing investigations revision zero.
+Apply `alembic upgrade head` before starting the updated backend against an
+existing database.
 
 ## API contract
 
@@ -69,6 +71,11 @@ Cancel keeps the selected passages and the saved result available.
 If the generation request fails or times out, select **Check saved result** to
 read the latest stored checks. The previously loaded result remains available
 while the report checks for an update.
+The saved checks endpoint returns an `ETag` for the current revision, including
+when the result is empty. The report sends this tag in `If-Match` on generation.
+If the revision has changed, the API returns HTTP 412. The database also checks
+the revision at save time so a slower generation cannot overwrite a result
+that was saved while it ran.
 
 In the saved report, search results start selected. Clear the checkbox beside any
 passage you want to omit. Open a passage to read its text before choosing at least
