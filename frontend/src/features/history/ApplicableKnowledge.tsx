@@ -1,5 +1,9 @@
 import { lazy, Suspense, useCallback, useState } from "react";
-import { getInvestigationKnowledge, getSavedKnowledgeChecks } from "../../api/history";
+import {
+  getInvestigationKnowledge,
+  getSavedKnowledgeChecks,
+  type SavedKnowledgeChecks,
+} from "../../api/history";
 import type { EvidenceReferencesRenderer } from "../investigations/ReportView";
 import styles from "./History.module.css";
 import { useReadResource } from "./useReadResource";
@@ -46,28 +50,34 @@ function KnowledgeContent({
     [investigationId],
   );
   const saved = useReadResource(investigationId, load);
+  const [lastSnapshot, setLastSnapshot] = useState<SavedKnowledgeChecks | null>(null);
+  if (saved.status === "success" && saved.data !== lastSnapshot) {
+    setLastSnapshot(saved.data);
+  }
+  const snapshot = saved.status === "success" ? saved.data : lastSnapshot;
 
   return (
     <>
       <KnowledgeDocuments
         investigationId={investigationId}
-        hasSavedChecks={saved.status === "success" ? saved.data !== null : undefined}
-        onChecksSaved={saved.retry}
+        hasSavedChecks={snapshot ? true : saved.status === "success" ? false : undefined}
+        savedChecksLoading={saved.status === "loading"}
+        reloadSavedChecks={saved.retry}
       />
       {saved.status === "loading" && <p role="status">Loading saved suggested checks…</p>}
       {saved.status === "error" && (
-        <section className={styles.knowledgeSearch} aria-label="Saved suggested checks">
+        <div className={styles.knowledgeSearch}>
           <p role="alert">{saved.error.message}</p>
           <button type="button" onClick={saved.retry}>
             Reload saved checks
           </button>
-        </section>
+        </div>
       )}
-      {saved.status === "success" && saved.data && (
+      {snapshot && (
         <Suspense fallback={<p role="status">Loading saved suggested checks…</p>}>
           <SavedSuggestedChecks
             investigationId={investigationId}
-            snapshot={saved.data}
+            snapshot={snapshot}
             renderEvidenceReferences={renderEvidenceReferences}
           />
         </Suspense>
@@ -79,11 +89,13 @@ function KnowledgeContent({
 function KnowledgeDocuments({
   investigationId,
   hasSavedChecks,
-  onChecksSaved,
+  savedChecksLoading,
+  reloadSavedChecks,
 }: {
   investigationId: string;
   hasSavedChecks: boolean | undefined;
-  onChecksSaved: () => void;
+  savedChecksLoading: boolean;
+  reloadSavedChecks: () => void;
 }) {
   const load = useCallback(
     (signal: AbortSignal) => getInvestigationKnowledge(investigationId, signal),
@@ -121,7 +133,8 @@ function KnowledgeDocuments({
         <KnowledgePassageSearch
           investigationId={investigationId}
           hasSavedChecks={hasSavedChecks}
-          onChecksSaved={onChecksSaved}
+          savedChecksLoading={savedChecksLoading}
+          reloadSavedChecks={reloadSavedChecks}
         />
       </Suspense>
     </>
