@@ -7,6 +7,7 @@ export default function KnowledgeSuggestedChecks({
   selected,
   generating,
   hasSavedChecks,
+  generationReady,
   onSelect,
   onGenerate,
 }: {
@@ -14,6 +15,7 @@ export default function KnowledgeSuggestedChecks({
   selected: ReadonlySet<string>;
   generating: boolean;
   hasSavedChecks: boolean;
+  generationReady: boolean;
   onSelect: (id: string, checked: boolean) => void;
   onGenerate: () => void;
 }) {
@@ -55,7 +57,11 @@ export default function KnowledgeSuggestedChecks({
         Generating checks sends the saved request, observations, and instructions from the selected
         passages to OpenAI.
       </p>
-      <button type="button" onClick={onGenerate} disabled={generating || selected.size === 0}>
+      <button
+        type="button"
+        onClick={onGenerate}
+        disabled={generating || !generationReady || selected.size === 0}
+      >
         {hasSavedChecks ? "Regenerate suggested checks" : "Generate suggested checks"}
       </button>
     </section>

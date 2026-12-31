@@ -51,6 +51,9 @@ class InvestigationRow(Base):
     knowledge_checks_payload: Mapped[dict[str, object] | None] = mapped_column(
         JSON().with_variant(JSONB(), "postgresql"), deferred=True
     )
+    knowledge_checks_revision: Mapped[int] = mapped_column(
+        BigInteger, server_default="0", nullable=False, deferred=True
+    )
 
 
 class LLMUsageRow(Base):

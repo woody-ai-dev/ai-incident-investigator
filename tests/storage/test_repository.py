@@ -67,7 +67,7 @@ def test_latest_knowledge_checks_round_trip_separately_from_report(
 ) -> None:
     store = SqlAlchemyInvestigationStore(storage_engine)
     store.save(record)
-    assert store.get_knowledge_checks(record.id) is None
+    assert store.get_knowledge_checks(record.id).snapshot is None
     passage = KnowledgePassage(
         id="chunk-" + "a" * 64,
         document_id="payment-guide",
@@ -99,7 +99,7 @@ def test_latest_knowledge_checks_round_trip_separately_from_report(
         )
         store.save_knowledge_checks(record.id, checks)
         reopened = SqlAlchemyInvestigationStore(storage_engine)
-        assert reopened.get_knowledge_checks(record.id) == checks
+        assert reopened.get_knowledge_checks(record.id).snapshot == checks
         assert reopened.get(record.id) == record
         if model == "first-model":
             assert "generation_usage" not in checks.model_dump(mode="json")
@@ -107,7 +107,7 @@ def test_latest_knowledge_checks_round_trip_separately_from_report(
 
     with pytest.raises(StorageError, match="no longer exists"):
         store.save_knowledge_checks(uuid4(), checks)
-    assert store.get_knowledge_checks(record.id) == checks
+    assert store.get_knowledge_checks(record.id).snapshot == checks
 
 
 def test_incomplete_schema_is_not_ready(storage_engine: Engine) -> None:

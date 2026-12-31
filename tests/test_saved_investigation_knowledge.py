@@ -9,6 +9,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from ai_incident_investigator.dependencies import get_investigation_store
+from ai_incident_investigator.investigations.ports import (
+    KnowledgeChecksConflict,
+    StoredKnowledgeChecks,
+)
 from ai_incident_investigator.investigations.records import StoredInvestigation
 from ai_incident_investigator.knowledge import passage_search, saved_checks
 from ai_incident_investigator.knowledge.corpus import load_knowledge_corpus
@@ -39,19 +43,27 @@ def saved_investigation(app: FastAPI) -> StoredInvestigation:
 
     class FixtureStore:
         checks: SavedKnowledgeChecks | None = None
+        revision = 0
 
         def get(self, investigation_id: UUID) -> StoredInvestigation | None:
             return record if investigation_id == record.id else None
 
-        def get_knowledge_checks(self, investigation_id: UUID) -> SavedKnowledgeChecks | None:
+        def get_knowledge_checks(self, investigation_id: UUID) -> StoredKnowledgeChecks:
             assert investigation_id == record.id
-            return self.checks
+            return StoredKnowledgeChecks(snapshot=self.checks, revision=self.revision)
 
         def save_knowledge_checks(
-            self, investigation_id: UUID, checks: SavedKnowledgeChecks
+            self,
+            investigation_id: UUID,
+            checks: SavedKnowledgeChecks,
+            *,
+            expected_revision: int | None = None,
         ) -> None:
             assert investigation_id == record.id
+            if expected_revision is not None and expected_revision != self.revision:
+                raise KnowledgeChecksConflict
             self.checks = checks
+            self.revision += 1
 
     store = FixtureStore()
     app.dependency_overrides[get_investigation_store] = lambda: store
@@ -320,7 +332,9 @@ def test_generate_checks_revalidates_passages_before_calling_the_model(
     body = {"passage_ids": selected}
     original = client.get(report_url).json()
 
-    assert client.get(url).json() is None
+    initial = client.get(url)
+    assert initial.json() is None
+    assert initial.headers["ETag"] == '"0"'
     assert client.post(url, json=body).status_code == 403
     assert client.post(url, json=body, headers=SEARCH_HEADERS).status_code == 503
     monkeypatch.setenv("LLM_ENABLED", "true")
@@ -331,7 +345,8 @@ def test_generate_checks_revalidates_passages_before_calling_the_model(
         assert response.status_code == 409
     assert calls == []
 
-    response = client.post(url, json=body, headers=SEARCH_HEADERS)
+    initial_headers = {**SEARCH_HEADERS, "If-Match": initial.headers["ETag"]}
+    response = client.post(url, json=body, headers=initial_headers)
     assert response.status_code == 200
     assert response.headers["Cache-Control"] == "no-store"
     assert response.json() == recommendation.model_dump(mode="json")
@@ -339,6 +354,8 @@ def test_generate_checks_revalidates_passages_before_calling_the_model(
     assert payload["evidence"] == original["report"]["evidence"]
     assert [item["knowledge_id"] for item in payload["knowledge_context"]["chunks"]] == selected
     assert client.get(report_url).json() == original
+    assert client.post(url, json=body, headers=initial_headers).status_code == 412
+    assert len(calls) == 1
 
     (catalog.parent / "payment.md").write_text("# Revised guide", encoding="utf-8")
     assert client.post(url, json=body, headers=SEARCH_HEADERS).status_code == 409
@@ -348,6 +365,7 @@ def test_generate_checks_revalidates_passages_before_calling_the_model(
     snapshot = client.get(url)
     assert snapshot.status_code == 200
     assert snapshot.headers["Cache-Control"] == "no-store"
+    assert snapshot.headers["ETag"] == '"1"'
     assert snapshot.json()["recommendations"] == recommendation.model_dump(mode="json")
     assert snapshot.json()["generation_usage"] == usage.model_dump(mode="json")
     inputs = snapshot.json()["input_passages"]

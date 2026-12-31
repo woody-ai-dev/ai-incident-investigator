@@ -1,6 +1,8 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from threading import Barrier
 from uuid import uuid4
 
 import pytest
@@ -8,7 +10,7 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import Engine, func, select, text, update
 
-from ai_incident_investigator.investigations.ports import StorageError
+from ai_incident_investigator.investigations.ports import KnowledgeChecksConflict, StorageError
 from ai_incident_investigator.investigations.records import StoredInvestigation
 from ai_incident_investigator.investigations.reports import InvestigationReport
 from ai_incident_investigator.investigations.schemas import InvestigationRequest
@@ -142,7 +144,7 @@ def test_saved_check_usage_includes_regenerations_and_respects_the_period(
         checks = checks.model_copy(update={"generation_usage": source.report.llm_usage})
         store.save_knowledge_checks(record.id, checks)
 
-    assert store.get_knowledge_checks(record.id) == checks
+    assert store.get_knowledge_checks(record.id).snapshot == checks
     reader = SqlAlchemyUsageReader(storage_engine)
     week = reader.read(UsageQuery(days=7))
     assert week.totals.calls == 1
@@ -181,7 +183,43 @@ def test_saved_check_usage_includes_regenerations_and_respects_the_period(
             record.id,
             checks.model_copy(update={"configured_model": "replacement"}),
         )
-    assert store.get_knowledge_checks(record.id) == checks
+    assert store.get_knowledge_checks(record.id).snapshot == checks
+
+
+def test_concurrent_check_saves_commit_one_result_and_one_usage_row(storage_engine: Engine) -> None:
+    record = make_record(datetime.now(UTC) - timedelta(minutes=5))
+    store = SqlAlchemyInvestigationStore(storage_engine)
+    store.save(record)
+    revision = store.get_knowledge_checks(record.id).revision
+    ready = Barrier(2)
+
+    def save_candidate(model: str) -> str | None:
+        checks = SavedKnowledgeChecks(
+            configured_model=model,
+            recommendations=KnowledgeRecommendations(
+                checks=(),
+                limitations=("No supported checks.",),
+            ),
+            passages=(),
+            generation_usage=record.report.llm_usage,
+        )
+        ready.wait(timeout=5)
+        try:
+            store.save_knowledge_checks(record.id, checks, expected_revision=revision)
+        except KnowledgeChecksConflict:
+            return None
+        return model
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(save_candidate, ("first-model", "second-model")))
+
+    winners = [model for model in outcomes if model is not None]
+    assert len(winners) == 1
+    latest = store.get_knowledge_checks(record.id)
+    assert latest.revision == revision + 1
+    assert latest.snapshot is not None and latest.snapshot.configured_model == winners[0]
+    usage = SqlAlchemyUsageReader(storage_engine).read(UsageQuery()).knowledge_check_totals
+    assert usage.calls == 1
 
 
 def test_recent_check_calls_are_bounded_and_resolve_timestamp_ties(storage_engine: Engine) -> None:
@@ -244,4 +282,6 @@ def test_migration_imports_only_existing_snapshot_usage(storage_engine: Engine) 
     assert totals.calls == totals.reported_calls == totals.priced_calls == 1
     assert totals.total_tokens == 1000
     assert totals.estimated_cost_usd == Decimal("0.0004")
-    assert store.get_knowledge_checks(older.id) == checks
+    latest = store.get_knowledge_checks(older.id)
+    assert latest.snapshot == checks
+    assert latest.revision == 0

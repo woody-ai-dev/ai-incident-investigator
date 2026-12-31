@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 from uuid import UUID
 
@@ -14,6 +15,16 @@ class StorageError(RuntimeError):
     """The configured investigation store could not complete an operation."""
 
 
+class KnowledgeChecksConflict(StorageError):
+    """The saved checks changed while a generation was in progress."""
+
+
+@dataclass(frozen=True)
+class StoredKnowledgeChecks:
+    snapshot: SavedKnowledgeChecks | None
+    revision: int
+
+
 class InvestigationWriter(Protocol):
     def save(self, record: StoredInvestigation) -> None: ...
 
@@ -23,8 +34,12 @@ class InvestigationStore(InvestigationWriter, Protocol):
 
     def list_investigations(self, query: InvestigationQuery) -> InvestigationPage: ...
 
-    def get_knowledge_checks(self, investigation_id: UUID) -> SavedKnowledgeChecks | None: ...
+    def get_knowledge_checks(self, investigation_id: UUID) -> StoredKnowledgeChecks: ...
 
     def save_knowledge_checks(
-        self, investigation_id: UUID, checks: SavedKnowledgeChecks
+        self,
+        investigation_id: UUID,
+        checks: SavedKnowledgeChecks,
+        *,
+        expected_revision: int | None = None,
     ) -> None: ...

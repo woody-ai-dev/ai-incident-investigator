@@ -84,13 +84,16 @@ const savedKnowledgeChecksSchema = z.strictObject({
 });
 export type SavedKnowledgeChecks = z.infer<typeof savedKnowledgeChecksSchema>;
 
-export function getSavedKnowledgeChecks(id: string, signal: AbortSignal) {
-  return requestHistory(
+export async function getSavedKnowledgeChecks(id: string, signal: AbortSignal) {
+  const response = await requestHistoryResponse(
     `/api/investigations/${encodeURIComponent(id)}/knowledge-checks`,
-    savedKnowledgeChecksSchema.nullable(),
     signal,
     "Could not load saved suggested checks.",
   );
+  return {
+    snapshot: await parseHistoryResponse(response, savedKnowledgeChecksSchema.nullable()),
+    etag: response.headers.get("ETag"),
+  };
 }
 
 async function requestHistory<T>(
@@ -100,6 +103,16 @@ async function requestHistory<T>(
   errorMessage?: string,
   options?: RequestInit,
 ): Promise<T> {
+  const response = await requestHistoryResponse(path, signal, errorMessage, options);
+  return parseHistoryResponse(response, schema);
+}
+
+async function requestHistoryResponse(
+  path: string,
+  signal: AbortSignal,
+  errorMessage?: string,
+  options?: RequestInit,
+): Promise<Response> {
   const response = await fetchApi(path, {
     headers: { Accept: "application/json" },
     ...options,
@@ -121,6 +134,10 @@ async function requestHistory<T>(
             : `Could not load saved investigations (HTTP ${response.status}).`;
     throw new ApiError(message, response.status);
   }
+  return response;
+}
+
+async function parseHistoryResponse<T>(response: Response, schema: z.ZodType<T>): Promise<T> {
   const parsed = schema.safeParse(await readJson(response));
   if (!parsed.success)
     throw new ApiError("The API returned invalid saved investigation data.", response.status);
@@ -151,13 +168,14 @@ export function getInvestigationKnowledge(id: string, signal: AbortSignal) {
   );
 }
 
-function knowledgePost(body: object): RequestInit {
+function knowledgePost(body: object, etag: string | null = null): RequestInit {
   return {
     method: "POST",
     headers: {
       Accept: "application/json",
       "Content-Type": "application/json",
       "X-Requested-With": "XMLHttpRequest",
+      ...(etag !== null && { "If-Match": etag }),
     },
     body: JSON.stringify(body),
   };
@@ -177,13 +195,14 @@ export async function generateInvestigationKnowledgeChecks(
   id: string,
   passageIds: string[],
   signal: AbortSignal,
+  etag: string | null = null,
 ): Promise<KnowledgeRecommendations> {
   const result = await requestHistory(
     `/api/investigations/${encodeURIComponent(id)}/knowledge-checks`,
     knowledgeRecommendationsSchema,
     signal,
     "Could not generate suggested checks.",
-    knowledgePost({ passage_ids: passageIds }),
+    knowledgePost({ passage_ids: passageIds }, etag),
   );
   const available = new Set(passageIds);
   if (result.checks.some((check) => check.knowledge_ids.some((id) => !available.has(id)))) {

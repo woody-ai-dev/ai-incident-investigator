@@ -271,8 +271,10 @@ test("confirms regeneration before replacing the saved checks", async ({ page })
   const previous = { checks: [], limitations: ["Previous saved result."] };
   const replacement = { checks: [], limitations: ["New saved result."] };
   const recovered = { checks: [], limitations: ["Saved before the connection closed."] };
+  const newer = { checks: [], limitations: ["Saved in another tab."] };
   let recommendations = previous;
   let requests = 0;
+  let revision = 1;
   let releaseRead!: () => void;
   const savedRead = new Promise<void>((resolve) => {
     releaseRead = resolve;
@@ -292,6 +294,7 @@ test("confirms regeneration before replacing the saved checks", async ({ page })
     if (route.request().method() === "GET") {
       if (recommendations === recovered) await savedRead;
       return route.fulfill({
+        headers: { ETag: `"${revision}"` },
         json: {
           schema_version: 1,
           generated_at: "2026-12-19T10:00:00Z",
@@ -303,10 +306,19 @@ test("confirms regeneration before replacing the saved checks", async ({ page })
     }
     expect(route.request().method()).toBe("POST");
     expect(route.request().postDataJSON()).toEqual({ passage_ids: [passage.id] });
+    const etag = route.request().headers()["if-match"];
+    expect(etag).toBeDefined();
+    if (etag !== `"${revision}"`) {
+      return route.fulfill({
+        status: 412,
+        json: { detail: "Saved suggested checks changed." },
+      });
+    }
     requests += 1;
     if (requests === 1) {
       return route.fulfill({ status: 502, json: { detail: "Model request failed." } });
     }
+    revision += 1;
     if (requests === 3) {
       recommendations = recovered;
       return route.abort();
@@ -357,6 +369,18 @@ test("confirms regeneration before replacing the saved checks", async ({ page })
     releaseRead();
   }
   await expect(saved.getByText(recovered.limitations[0]!)).toBeVisible();
+  expect(requests).toBe(3);
+
+  await regenerate.click();
+  await expect(dialog).toBeVisible();
+  recommendations = newer;
+  revision += 1;
+  await dialog.getByRole("button", { name: "Generate new checks" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Saved suggested checks changed.");
+  await expect(saved.getByText(recovered.limitations[0]!)).toBeVisible();
+  await page.getByRole("button", { name: "Check saved result", exact: true }).click();
+  await expect(saved.getByText(newer.limitations[0]!)).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: /Include Retained logs/ })).toBeChecked();
   expect(requests).toBe(3);
 });
 
