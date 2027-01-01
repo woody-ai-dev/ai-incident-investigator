@@ -81,6 +81,11 @@ Each investigation has one active generation reservation across API processes.
 A concurrent request gets HTTP 409 before the model call. The reservation is
 released when the request finishes and expires after two minutes if the process
 stops unexpectedly.
+The saved checks endpoint reports an active reservation in
+`X-Knowledge-Generation-In-Progress`. When the open **Applicable knowledge**
+panel sees an active generation, it checks for the saved result every two
+seconds until the generation ends. The previously loaded checks remain
+available during this wait.
 
 In the saved report, search results start selected. Clear the checkbox beside any
 passage you want to omit. Open a passage to read its text before choosing at least

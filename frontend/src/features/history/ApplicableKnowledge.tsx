@@ -1,15 +1,12 @@
-import { lazy, Suspense, useCallback, useState } from "react";
-import {
-  getInvestigationKnowledge,
-  getSavedKnowledgeChecks,
-  type SavedKnowledgeChecks,
-} from "../../api/history";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { getInvestigationKnowledge, getSavedKnowledgeChecks } from "../../api/history";
 import type { EvidenceReferencesRenderer } from "../investigations/ReportView";
 import styles from "./History.module.css";
 import { useReadResource } from "./useReadResource";
 
 const KnowledgePassageSearch = lazy(() => import("./KnowledgePassageSearch"));
 const SavedSuggestedChecks = lazy(() => import("./SavedSuggestedChecks"));
+const GENERATION_POLL_INTERVAL_MS = 2000;
 
 export function ApplicableKnowledge({
   investigationId,
@@ -20,10 +17,12 @@ export function ApplicableKnowledge({
 }) {
   // Keep the request and selection alive when the disclosure is collapsed.
   const [hasOpened, setHasOpened] = useState(false);
+  const [open, setOpen] = useState(false);
   return (
     <details
       className={styles.card}
       onToggle={(event) => {
+        setOpen(event.currentTarget.open);
         if (event.currentTarget.open) setHasOpened(true);
       }}
     >
@@ -31,6 +30,7 @@ export function ApplicableKnowledge({
       {hasOpened && (
         <KnowledgeContent
           investigationId={investigationId}
+          open={open}
           renderEvidenceReferences={renderEvidenceReferences}
         />
       )}
@@ -40,9 +40,11 @@ export function ApplicableKnowledge({
 
 function KnowledgeContent({
   investigationId,
+  open,
   renderEvidenceReferences,
 }: {
   investigationId: string;
+  open: boolean;
   renderEvidenceReferences: EvidenceReferencesRenderer;
 }) {
   const load = useCallback(
@@ -50,11 +52,20 @@ function KnowledgeContent({
     [investigationId],
   );
   const saved = useReadResource(investigationId, load);
-  const [lastSnapshot, setLastSnapshot] = useState<SavedKnowledgeChecks | null>(null);
-  if (saved.status === "success" && saved.data.snapshot !== lastSnapshot) {
-    setLastSnapshot(saved.data.snapshot);
+  const [lastSaved, setLastSaved] = useState<Awaited<ReturnType<typeof getSavedKnowledgeChecks>>>();
+  if (saved.status === "success" && saved.data !== lastSaved) {
+    setLastSaved(saved.data);
   }
-  const snapshot = saved.status === "success" ? saved.data.snapshot : lastSnapshot;
+  const latest = saved.status === "success" ? saved.data : lastSaved;
+  const snapshot = latest?.snapshot;
+  const generationInProgress = saved.status !== "error" && latest?.generationInProgress === true;
+  const { status, retry } = saved;
+
+  useEffect(() => {
+    if (!open || status !== "success" || !generationInProgress) return;
+    const timer = window.setTimeout(retry, GENERATION_POLL_INTERVAL_MS);
+    return () => window.clearTimeout(timer);
+  }, [open, status, generationInProgress, retry]);
 
   return (
     <>
@@ -62,10 +73,15 @@ function KnowledgeContent({
         investigationId={investigationId}
         hasSavedChecks={snapshot ? true : saved.status === "success" ? false : undefined}
         savedChecksLoading={saved.status === "loading"}
-        savedChecksTag={saved.status === "success" ? saved.data.etag : undefined}
-        reloadSavedChecks={saved.retry}
+        savedChecksTag={status === "success" && !generationInProgress ? saved.data.etag : undefined}
+        reloadSavedChecks={retry}
       />
-      {saved.status === "loading" && <p role="status">Loading saved suggested checks…</p>}
+      {generationInProgress && (
+        <p role="status">Suggested checks are being generated for this investigation.</p>
+      )}
+      {status === "loading" && !generationInProgress && (
+        <p role="status">Loading saved suggested checks…</p>
+      )}
       {saved.status === "error" && (
         <div className={styles.knowledgeSearch}>
           <p role="alert">{saved.error.message}</p>

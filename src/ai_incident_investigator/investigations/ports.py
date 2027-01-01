@@ -28,6 +28,7 @@ class KnowledgeGenerationInProgress(StorageError):
 class StoredKnowledgeChecks:
     snapshot: SavedKnowledgeChecks | None
     revision: int
+    generation_in_progress: bool
 
 
 class InvestigationWriter(Protocol):

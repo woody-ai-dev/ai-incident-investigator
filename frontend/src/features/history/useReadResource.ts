@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ApiError } from "../../api/client";
 
 type Result<T> = { status: "success"; data: T } | { status: "error"; error: ApiError };
@@ -53,10 +53,6 @@ export function useReadResource<T>(key: string, load: (signal: AbortSignal) => P
     settled?.key === key && settled.attempt === attempt
       ? settled.result
       : { status: "loading" as const };
-  return {
-    ...result,
-    retry: () => {
-      setAttempt((value) => value + 1);
-    },
-  };
+  const retry = useCallback(() => setAttempt((value) => value + 1), []);
+  return { ...result, retry };
 }

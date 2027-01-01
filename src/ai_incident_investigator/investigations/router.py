@@ -333,4 +333,7 @@ def get_saved_knowledge_checks(
         ) from None
     response.headers["Cache-Control"] = "no-store"
     response.headers["ETag"] = f'"{result.revision}"'
+    response.headers["X-Knowledge-Generation-In-Progress"] = (
+        "true" if result.generation_in_progress else "false"
+    )
     return result.snapshot

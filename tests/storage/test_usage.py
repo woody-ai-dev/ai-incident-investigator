@@ -235,10 +235,12 @@ def test_knowledge_generation_releases_reservation_on_failure(storage_engine: En
 
     with pytest.raises(ValueError, match="Provider failed"):
         with store.reserve_knowledge_generation(record.id, revision):
+            assert store.get_knowledge_checks(record.id).generation_in_progress
             with pytest.raises(KnowledgeGenerationInProgress):
                 with store.reserve_knowledge_generation(record.id, revision):
                     pytest.fail("A second request acquired the reservation")
             raise ValueError("Provider failed")
+    assert not store.get_knowledge_checks(record.id).generation_in_progress
     with store.reserve_knowledge_generation(record.id, revision):
         assert store.get_knowledge_checks(record.id).snapshot is None
 
@@ -266,6 +268,7 @@ def test_expired_generation_cannot_save_or_clear_its_successor(storage_engine: E
                 .where(InvestigationRow.id == record.id)
                 .values(knowledge_generation_until=now - timedelta(seconds=1))
             )
+        assert not store.get_knowledge_checks(record.id).generation_in_progress
         with store.reserve_knowledge_generation(record.id, revision) as successor_id:
             with pytest.raises(KnowledgeChecksConflict):
                 store.save_knowledge_checks(
