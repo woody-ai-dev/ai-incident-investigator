@@ -117,15 +117,20 @@ class SqlAlchemyInvestigationStore:
                     select(
                         InvestigationRow.knowledge_checks_payload,
                         InvestigationRow.knowledge_checks_revision,
+                        InvestigationRow.knowledge_generation_until > datetime.now(UTC),
                     ).where(InvestigationRow.id == investigation_id)
                 ).one_or_none()
                 if row is None:
                     raise StorageError("Investigation no longer exists")
-                payload, revision = row
+                payload, revision, generation_in_progress = row
                 snapshot = (
                     SavedKnowledgeChecks.model_validate(payload) if payload is not None else None
                 )
-                return StoredKnowledgeChecks(snapshot=snapshot, revision=revision)
+                return StoredKnowledgeChecks(
+                    snapshot=snapshot,
+                    revision=revision,
+                    generation_in_progress=bool(generation_in_progress),
+                )
         except (SQLAlchemyError, ValidationError) as exc:
             raise StorageError("Saved knowledge checks could not be loaded") from exc
 

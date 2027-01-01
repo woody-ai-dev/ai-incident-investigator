@@ -117,6 +117,7 @@ export default function KnowledgePassageSearch({
           status: "error",
           message: generationErrorMessage(cause, controller.signal.reason === "timeout"),
         });
+        if (cause instanceof ApiError && cause.status === 409) reloadSavedChecks();
       }
     } finally {
       window.clearTimeout(timeout);

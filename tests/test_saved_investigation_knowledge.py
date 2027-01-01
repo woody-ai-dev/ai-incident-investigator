@@ -52,7 +52,11 @@ def saved_investigation(app: FastAPI) -> StoredInvestigation:
 
         def get_knowledge_checks(self, investigation_id: UUID) -> StoredKnowledgeChecks:
             assert investigation_id == record.id
-            return StoredKnowledgeChecks(snapshot=self.checks, revision=self.revision)
+            return StoredKnowledgeChecks(
+                snapshot=self.checks,
+                revision=self.revision,
+                generation_in_progress=self.generation_id is not None,
+            )
 
         @contextmanager
         def reserve_knowledge_generation(
@@ -341,6 +345,9 @@ def test_generate_checks_revalidates_passages_before_calling_the_model(
         ) -> RecommendationResult:
             calls.append(build_input(investigation, context))
             if len(calls) == 1:
+                active = TestClient(app).get(url)
+                assert active.headers["X-Knowledge-Generation-In-Progress"] == "true"
+                assert active.headers["ETag"] == initial.headers["ETag"]
                 duplicate = TestClient(app).post(url, json=body, headers=initial_headers)
                 assert duplicate.status_code == 409
                 assert "already being generated" in duplicate.json()["detail"]
@@ -358,6 +365,7 @@ def test_generate_checks_revalidates_passages_before_calling_the_model(
     initial = client.get(url)
     assert initial.json() is None
     assert initial.headers["ETag"] == '"0"'
+    assert initial.headers["X-Knowledge-Generation-In-Progress"] == "false"
     assert client.post(url, json=body).status_code == 403
     assert client.post(url, json=body, headers=SEARCH_HEADERS).status_code == 503
     monkeypatch.setenv("LLM_ENABLED", "true")
@@ -389,6 +397,7 @@ def test_generate_checks_revalidates_passages_before_calling_the_model(
     assert snapshot.status_code == 200
     assert snapshot.headers["Cache-Control"] == "no-store"
     assert snapshot.headers["ETag"] == '"1"'
+    assert snapshot.headers["X-Knowledge-Generation-In-Progress"] == "false"
     assert snapshot.json()["recommendations"] == recommendation.model_dump(mode="json")
     assert snapshot.json()["generation_usage"] == usage.model_dump(mode="json")
     inputs = snapshot.json()["input_passages"]
