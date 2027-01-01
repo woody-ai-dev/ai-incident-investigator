@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -10,7 +11,11 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import Engine, func, select, text, update
 
-from ai_incident_investigator.investigations.ports import KnowledgeChecksConflict, StorageError
+from ai_incident_investigator.investigations.ports import (
+    KnowledgeChecksConflict,
+    KnowledgeGenerationInProgress,
+    StorageError,
+)
 from ai_incident_investigator.investigations.records import StoredInvestigation
 from ai_incident_investigator.investigations.reports import InvestigationReport
 from ai_incident_investigator.investigations.schemas import InvestigationRequest
@@ -220,6 +225,66 @@ def test_concurrent_check_saves_commit_one_result_and_one_usage_row(storage_engi
     assert latest.snapshot is not None and latest.snapshot.configured_model == winners[0]
     usage = SqlAlchemyUsageReader(storage_engine).read(UsageQuery()).knowledge_check_totals
     assert usage.calls == 1
+
+
+def test_knowledge_generation_releases_reservation_on_failure(storage_engine: Engine) -> None:
+    record = make_record(datetime.now(UTC) - timedelta(minutes=5))
+    store = SqlAlchemyInvestigationStore(storage_engine)
+    store.save(record)
+    revision = store.get_knowledge_checks(record.id).revision
+
+    with pytest.raises(ValueError, match="Provider failed"):
+        with store.reserve_knowledge_generation(record.id, revision):
+            with pytest.raises(KnowledgeGenerationInProgress):
+                with store.reserve_knowledge_generation(record.id, revision):
+                    pytest.fail("A second request acquired the reservation")
+            raise ValueError("Provider failed")
+    with store.reserve_knowledge_generation(record.id, revision):
+        assert store.get_knowledge_checks(record.id).snapshot is None
+
+
+def test_expired_generation_cannot_save_or_clear_its_successor(storage_engine: Engine) -> None:
+    now = datetime.now(UTC)
+    record = make_record(now - timedelta(minutes=5))
+    store = SqlAlchemyInvestigationStore(storage_engine)
+    store.save(record)
+    revision = store.get_knowledge_checks(record.id).revision
+    checks = SavedKnowledgeChecks(
+        configured_model="gpt-4.1-mini",
+        recommendations=KnowledgeRecommendations(checks=(), limitations=("No supported checks.",)),
+        passages=(),
+        generation_usage=record.report.llm_usage,
+    )
+
+    with ExitStack() as original:
+        original_id = original.enter_context(
+            store.reserve_knowledge_generation(record.id, revision)
+        )
+        with storage_engine.begin() as connection:
+            connection.execute(
+                update(InvestigationRow)
+                .where(InvestigationRow.id == record.id)
+                .values(knowledge_generation_until=now - timedelta(seconds=1))
+            )
+        with store.reserve_knowledge_generation(record.id, revision) as successor_id:
+            with pytest.raises(KnowledgeChecksConflict):
+                store.save_knowledge_checks(
+                    record.id, checks, expected_revision=revision, generation_id=original_id
+                )
+            original.close()
+            with pytest.raises(KnowledgeGenerationInProgress):
+                with store.reserve_knowledge_generation(record.id, revision):
+                    pytest.fail("The expired request cleared the successor's reservation")
+            store.save_knowledge_checks(
+                record.id, checks, expected_revision=revision, generation_id=successor_id
+            )
+
+    latest = store.get_knowledge_checks(record.id)
+    assert latest.snapshot == checks
+    usage = SqlAlchemyUsageReader(storage_engine).read(UsageQuery()).knowledge_check_totals
+    assert usage.calls == 1
+    with store.reserve_knowledge_generation(record.id, latest.revision):
+        assert latest.revision == revision + 1
 
 
 def test_recent_check_calls_are_bounded_and_resolve_timestamp_ties(storage_engine: Engine) -> None:

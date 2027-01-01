@@ -41,6 +41,7 @@ available.
 Migration `0004_saved_knowledge_checks` adds storage for the latest successful
 set of suggested checks and its cited excerpts. Migration
 `0006_knowledge_check_revision` gives existing investigations revision zero.
+Migration `0007_knowledge_generation_lease` adds generation reservations.
 Apply `alembic upgrade head` before starting the updated backend against an
 existing database.
 
@@ -76,6 +77,10 @@ when the result is empty. The report sends this tag in `If-Match` on generation.
 If the revision has changed, the API returns HTTP 412. The database also checks
 the revision at save time so a slower generation cannot overwrite a result
 that was saved while it ran.
+Each investigation has one active generation reservation across API processes.
+A concurrent request gets HTTP 409 before the model call. The reservation is
+released when the request finishes and expires after two minutes if the process
+stops unexpectedly.
 
 In the saved report, search results start selected. Clear the checkbox beside any
 passage you want to omit. Open a passage to read its text before choosing at least

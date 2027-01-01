@@ -1,6 +1,6 @@
 import json
-from collections.abc import Sequence
-from contextlib import closing, nullcontext
+from collections.abc import Iterator, Sequence
+from contextlib import closing, contextmanager, nullcontext
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from ai_incident_investigator.dependencies import get_investigation_store
 from ai_incident_investigator.investigations.ports import (
     KnowledgeChecksConflict,
+    KnowledgeGenerationInProgress,
     StoredKnowledgeChecks,
 )
 from ai_incident_investigator.investigations.records import StoredInvestigation
@@ -44,6 +45,7 @@ def saved_investigation(app: FastAPI) -> StoredInvestigation:
     class FixtureStore:
         checks: SavedKnowledgeChecks | None = None
         revision = 0
+        generation_id: UUID | None = None
 
         def get(self, investigation_id: UUID) -> StoredInvestigation | None:
             return record if investigation_id == record.id else None
@@ -52,16 +54,33 @@ def saved_investigation(app: FastAPI) -> StoredInvestigation:
             assert investigation_id == record.id
             return StoredKnowledgeChecks(snapshot=self.checks, revision=self.revision)
 
+        @contextmanager
+        def reserve_knowledge_generation(
+            self, investigation_id: UUID, expected_revision: int
+        ) -> Iterator[UUID]:
+            assert investigation_id == record.id
+            if expected_revision != self.revision:
+                raise KnowledgeChecksConflict
+            if self.generation_id is not None:
+                raise KnowledgeGenerationInProgress
+            self.generation_id = uuid4()
+            try:
+                yield self.generation_id
+            finally:
+                self.generation_id = None
+
         def save_knowledge_checks(
             self,
             investigation_id: UUID,
             checks: SavedKnowledgeChecks,
             *,
             expected_revision: int | None = None,
+            generation_id: UUID | None = None,
         ) -> None:
             assert investigation_id == record.id
             if expected_revision is not None and expected_revision != self.revision:
                 raise KnowledgeChecksConflict
+            assert generation_id is not None and generation_id == self.generation_id
             self.checks = checks
             self.revision += 1
 
@@ -321,6 +340,10 @@ def test_generate_checks_revalidates_passages_before_calling_the_model(
             self, investigation: InvestigationExport, context: KnowledgeContext
         ) -> RecommendationResult:
             calls.append(build_input(investigation, context))
+            if len(calls) == 1:
+                duplicate = TestClient(app).post(url, json=body, headers=initial_headers)
+                assert duplicate.status_code == 409
+                assert "already being generated" in duplicate.json()["detail"]
             return RecommendationResult(recommendations=recommendation, usage=usage)
 
     monkeypatch.setattr(saved_checks, "OpenAI", lambda **kwargs: nullcontext())

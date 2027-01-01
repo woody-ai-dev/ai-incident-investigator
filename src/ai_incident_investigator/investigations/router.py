@@ -17,6 +17,7 @@ from ai_incident_investigator.investigations.history import InvestigationPage, I
 from ai_incident_investigator.investigations.ports import (
     InvestigationStore,
     KnowledgeChecksConflict,
+    KnowledgeGenerationInProgress,
     StorageError,
 )
 from ai_incident_investigator.investigations.records import StoredInvestigation
@@ -282,13 +283,24 @@ def suggest_investigation_knowledge_checks(
     if if_match is not None and if_match != f'"{current.revision}"':
         raise HTTPException(status_code=412, detail=CHECKS_CHANGED)
     try:
-        result = generate_saved_knowledge_checks(
-            settings.knowledge_root,
-            investigation,
-            body.passage_ids,
-            api_key=settings.openai_api_key,
-            model=settings.openai_model,
-        )
+        with store.reserve_knowledge_generation(record.id, current.revision) as generation_id:
+            result = generate_saved_knowledge_checks(
+                settings.knowledge_root,
+                investigation,
+                body.passage_ids,
+                api_key=settings.openai_api_key,
+                model=settings.openai_model,
+            )
+            store.save_knowledge_checks(
+                record.id, result, expected_revision=current.revision, generation_id=generation_id
+            )
+    except KnowledgeGenerationInProgress:
+        raise HTTPException(
+            status_code=409,
+            detail="Suggested checks are already being generated. Check the saved result shortly.",
+        ) from None
+    except KnowledgeChecksConflict:
+        raise HTTPException(status_code=412, detail=CHECKS_CHANGED) from None
     except SelectedPassagesUnavailable as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
     except RecommendationError as exc:
@@ -297,13 +309,9 @@ def suggest_investigation_knowledge_checks(
         raise HTTPException(
             status_code=503, detail="Could not prepare the approved knowledge for generation."
         ) from None
-    try:
-        store.save_knowledge_checks(record.id, result, expected_revision=current.revision)
-    except KnowledgeChecksConflict:
-        raise HTTPException(status_code=412, detail=CHECKS_CHANGED) from None
     except StorageError:
         raise HTTPException(
-            status_code=503, detail="Suggested checks could not be saved."
+            status_code=503, detail="Storage for suggested check generation is unavailable."
         ) from None
     response.headers["Cache-Control"] = "no-store"
     return result.recommendations
