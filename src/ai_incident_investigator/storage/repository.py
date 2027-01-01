@@ -1,5 +1,8 @@
-from datetime import UTC, datetime
-from uuid import UUID
+import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
 
 from pydantic import ValidationError
 from sqlalchemy import Engine, and_, or_, select, update
@@ -14,6 +17,7 @@ from ai_incident_investigator.investigations.history import (
 )
 from ai_incident_investigator.investigations.ports import (
     KnowledgeChecksConflict,
+    KnowledgeGenerationInProgress,
     StorageError,
     StoredKnowledgeChecks,
 )
@@ -25,6 +29,9 @@ from ai_incident_investigator.storage.models import (
     LLMUsageRow,
 )
 from ai_incident_investigator.usage.models import LLMUsage
+
+logger = logging.getLogger(__name__)
+KNOWLEDGE_GENERATION_LEASE = timedelta(minutes=2)
 
 
 class SqlAlchemyInvestigationStore:
@@ -39,6 +46,8 @@ class SqlAlchemyInvestigationStore:
                         InvestigationRow,
                         InvestigationRow.knowledge_checks_payload,
                         InvestigationRow.knowledge_checks_revision,
+                        InvestigationRow.knowledge_generation_id,
+                        InvestigationRow.knowledge_generation_until,
                     ).limit(0)
                 )
                 session.execute(select(LLMUsageRow).limit(0))
@@ -120,12 +129,60 @@ class SqlAlchemyInvestigationStore:
         except (SQLAlchemyError, ValidationError) as exc:
             raise StorageError("Saved knowledge checks could not be loaded") from exc
 
+    @contextmanager
+    def reserve_knowledge_generation(
+        self, investigation_id: UUID, expected_revision: int
+    ) -> Iterator[UUID]:
+        generation_id = uuid4()
+        now = datetime.now(UTC)
+        investigation = InvestigationRow.id == investigation_id
+        revision = InvestigationRow.knowledge_checks_revision
+        expiry = InvestigationRow.knowledge_generation_until
+        try:
+            with self._sessions.begin() as session:
+                reserved = session.scalar(
+                    update(InvestigationRow)
+                    .where(
+                        investigation,
+                        revision == expected_revision,
+                        or_(expiry.is_(None), expiry <= now),
+                    )
+                    .values(
+                        knowledge_generation_id=generation_id,
+                        knowledge_generation_until=now + KNOWLEDGE_GENERATION_LEASE,
+                    )
+                    .returning(InvestigationRow.id)
+                )
+                if reserved is None:
+                    if session.scalar(select(revision).where(investigation)) != expected_revision:
+                        raise KnowledgeChecksConflict("Saved checks changed before generation")
+                    raise KnowledgeGenerationInProgress("A generation is already in progress")
+        except SQLAlchemyError as exc:
+            raise StorageError("Knowledge generation could not be reserved") from exc
+
+        # Release the connection before making the model request.
+        try:
+            yield generation_id
+        finally:
+            try:
+                with self._sessions.begin() as session:
+                    session.execute(
+                        update(InvestigationRow)
+                        .where(
+                            investigation, InvestigationRow.knowledge_generation_id == generation_id
+                        )
+                        .values(knowledge_generation_id=None, knowledge_generation_until=None)
+                    )
+            except SQLAlchemyError:
+                logger.warning("Could not release the knowledge generation reservation")
+
     def save_knowledge_checks(
         self,
         investigation_id: UUID,
         checks: SavedKnowledgeChecks,
         *,
         expected_revision: int | None = None,
+        generation_id: UUID | None = None,
     ) -> None:
         revision = InvestigationRow.knowledge_checks_revision
         statement = (
@@ -139,12 +196,18 @@ class SqlAlchemyInvestigationStore:
         )
         if expected_revision is not None:
             statement = statement.where(revision == expected_revision)
+        if generation_id is not None:
+            statement = statement.where(
+                InvestigationRow.knowledge_generation_id == generation_id
+            ).values(knowledge_generation_id=None, knowledge_generation_until=None)
         try:
             with self._sessions.begin() as session:
                 updated = session.scalar(statement)
                 if updated is None:
-                    if expected_revision is not None:
-                        raise KnowledgeChecksConflict("Saved checks changed during generation")
+                    if expected_revision is not None or generation_id is not None:
+                        raise KnowledgeChecksConflict(
+                            "Generation no longer holds the saved revision"
+                        )
                     raise StorageError("Investigation no longer exists")
                 if checks.generation_usage is not None:
                     session.add(

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 from uuid import UUID
@@ -19,6 +20,10 @@ class KnowledgeChecksConflict(StorageError):
     """The saved checks changed while a generation was in progress."""
 
 
+class KnowledgeGenerationInProgress(StorageError):
+    """Another request already reserved generation for this investigation."""
+
+
 @dataclass(frozen=True)
 class StoredKnowledgeChecks:
     snapshot: SavedKnowledgeChecks | None
@@ -36,10 +41,15 @@ class InvestigationStore(InvestigationWriter, Protocol):
 
     def get_knowledge_checks(self, investigation_id: UUID) -> StoredKnowledgeChecks: ...
 
+    def reserve_knowledge_generation(
+        self, investigation_id: UUID, expected_revision: int
+    ) -> AbstractContextManager[UUID]: ...
+
     def save_knowledge_checks(
         self,
         investigation_id: UUID,
         checks: SavedKnowledgeChecks,
         *,
         expected_revision: int | None = None,
+        generation_id: UUID | None = None,
     ) -> None: ...

@@ -54,6 +54,10 @@ class InvestigationRow(Base):
     knowledge_checks_revision: Mapped[int] = mapped_column(
         BigInteger, server_default="0", nullable=False, deferred=True
     )
+    knowledge_generation_id: Mapped[UUID | None] = mapped_column(Uuid, deferred=True)
+    knowledge_generation_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), deferred=True
+    )
 
 
 class LLMUsageRow(Base):
