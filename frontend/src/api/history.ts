@@ -93,7 +93,9 @@ export async function getSavedKnowledgeChecks(id: string, signal: AbortSignal) {
   return {
     snapshot: await parseHistoryResponse(response, savedKnowledgeChecksSchema.nullable()),
     etag: response.headers.get("ETag"),
-    generationInProgress: response.headers.get("X-Knowledge-Generation-In-Progress") === "true",
+    generationStatus:
+      response.headers.get("X-Knowledge-Generation-Status") ??
+      (response.headers.get("X-Knowledge-Generation-In-Progress") === "true" ? "running" : "idle"),
   };
 }
 

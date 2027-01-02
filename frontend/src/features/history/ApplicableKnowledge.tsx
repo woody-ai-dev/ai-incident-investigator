@@ -58,7 +58,8 @@ function KnowledgeContent({
   }
   const latest = saved.status === "success" ? saved.data : lastSaved;
   const snapshot = latest?.snapshot;
-  const generationInProgress = saved.status !== "error" && latest?.generationInProgress === true;
+  const generationStatus = saved.status !== "error" ? latest?.generationStatus : undefined;
+  const generationInProgress = generationStatus === "running";
   const { status, retry } = saved;
 
   useEffect(() => {
@@ -78,6 +79,12 @@ function KnowledgeContent({
       />
       {generationInProgress && (
         <p role="status">Suggested checks are being generated for this investigation.</p>
+      )}
+      {generationStatus === "failed" && (
+        <p role="status">The last generation failed. You can generate suggested checks again.</p>
+      )}
+      {generationStatus === "expired" && (
+        <p role="status">The system stopped waiting for the last generation. You can try again.</p>
       )}
       {status === "loading" && !generationInProgress && (
         <p role="status">Loading saved suggested checks…</p>

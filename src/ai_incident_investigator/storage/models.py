@@ -5,6 +5,7 @@ from uuid import UUID
 from sqlalchemy import (
     JSON,
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -14,6 +15,7 @@ from sqlalchemy import (
     String,
     Text,
     Uuid,
+    false,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -57,6 +59,9 @@ class InvestigationRow(Base):
     knowledge_generation_id: Mapped[UUID | None] = mapped_column(Uuid, deferred=True)
     knowledge_generation_until: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), deferred=True
+    )
+    knowledge_generation_failed: Mapped[bool] = mapped_column(
+        Boolean, server_default=false(), nullable=False, deferred=True
     )
 
 

@@ -241,7 +241,9 @@ def test_knowledge_generation_releases_reservation_on_failure(storage_engine: En
                     pytest.fail("A second request acquired the reservation")
             raise ValueError("Provider failed")
     assert not store.get_knowledge_checks(record.id).generation_in_progress
+    assert store.get_knowledge_checks(record.id).generation_status == "failed"
     with store.reserve_knowledge_generation(record.id, revision):
+        assert store.get_knowledge_checks(record.id).generation_status == "running"
         assert store.get_knowledge_checks(record.id).snapshot is None
 
 
@@ -269,12 +271,14 @@ def test_expired_generation_cannot_save_or_clear_its_successor(storage_engine: E
                 .values(knowledge_generation_until=now - timedelta(seconds=1))
             )
         assert not store.get_knowledge_checks(record.id).generation_in_progress
+        assert store.get_knowledge_checks(record.id).generation_status == "expired"
         with store.reserve_knowledge_generation(record.id, revision) as successor_id:
             with pytest.raises(KnowledgeChecksConflict):
                 store.save_knowledge_checks(
                     record.id, checks, expected_revision=revision, generation_id=original_id
                 )
             original.close()
+            assert store.get_knowledge_checks(record.id).generation_status == "running"
             with pytest.raises(KnowledgeGenerationInProgress):
                 with store.reserve_knowledge_generation(record.id, revision):
                     pytest.fail("The expired request cleared the successor's reservation")
@@ -284,6 +288,7 @@ def test_expired_generation_cannot_save_or_clear_its_successor(storage_engine: E
 
     latest = store.get_knowledge_checks(record.id)
     assert latest.snapshot == checks
+    assert latest.generation_status == "idle"
     usage = SqlAlchemyUsageReader(storage_engine).read(UsageQuery()).knowledge_check_totals
     assert usage.calls == 1
     with store.reserve_knowledge_generation(record.id, latest.revision):

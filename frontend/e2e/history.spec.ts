@@ -384,64 +384,80 @@ test("confirms regeneration before replacing the saved checks", async ({ page })
   expect(requests).toBe(3);
 });
 
-test("loads saved checks when a generation in another tab finishes", async ({ page }) => {
-  const passage = {
-    id: `chunk-${"a".repeat(64)}`,
-    document_id: "payment-guide",
-    title: "Payment timeout guide",
-    version: 3,
-    section: "Retained logs",
-    content: "Inspect the retained timeout logs.",
-    location: { kind: "markdown", start_line: 3, end_line: 4 },
-  };
-  let remoteGeneration = true;
-  await page.route(`**/api/investigations/${savedId}`, (route) =>
-    route.fulfill({ json: savedInvestigation }),
-  );
-  await page.route(`**/api/investigations/${savedId}/knowledge-documents`, (route) =>
-    route.fulfill({
-      json: [{ id: passage.document_id, title: passage.title, version: passage.version }],
-    }),
-  );
-  await page.route(`**/api/investigations/${savedId}/knowledge-passages/search`, (route) =>
-    route.fulfill({ json: [passage] }),
-  );
-  await page.route(`**/api/investigations/${savedId}/knowledge-checks`, (route) => {
-    expect(route.request().method()).toBe("GET");
-    return route.fulfill({
-      headers: {
-        ETag: remoteGeneration ? '"1"' : '"2"',
-        "X-Knowledge-Generation-In-Progress": String(remoteGeneration),
-      },
-      json: {
-        schema_version: 1,
-        generated_at: "2026-12-19T10:00:00Z",
-        configured_model: "fixture-model",
-        recommendations: {
-          checks: [],
-          limitations: [remoteGeneration ? "Previous result." : "Result from the other tab."],
+for (const outcome of ["success", "failed", "expired"] as const) {
+  test(`shows the ${outcome} outcome of a generation in another tab`, async ({ page }) => {
+    const passage = {
+      id: `chunk-${"a".repeat(64)}`,
+      document_id: "payment-guide",
+      title: "Payment timeout guide",
+      version: 3,
+      section: "Retained logs",
+      content: "Inspect the retained timeout logs.",
+      location: { kind: "markdown", start_line: 3, end_line: 4 },
+    };
+    let remoteGeneration = true;
+    await page.route(`**/api/investigations/${savedId}`, (route) =>
+      route.fulfill({ json: savedInvestigation }),
+    );
+    await page.route(`**/api/investigations/${savedId}/knowledge-documents`, (route) =>
+      route.fulfill({
+        json: [{ id: passage.document_id, title: passage.title, version: passage.version }],
+      }),
+    );
+    await page.route(`**/api/investigations/${savedId}/knowledge-passages/search`, (route) =>
+      route.fulfill({ json: [passage] }),
+    );
+    await page.route(`**/api/investigations/${savedId}/knowledge-checks`, (route) => {
+      expect(route.request().method()).toBe("GET");
+      const newResult = !remoteGeneration && outcome === "success";
+      return route.fulfill({
+        headers: {
+          ETag: newResult ? '"2"' : '"1"',
+          "X-Knowledge-Generation-In-Progress": String(remoteGeneration),
+          "X-Knowledge-Generation-Status": remoteGeneration
+            ? "running"
+            : newResult
+              ? "idle"
+              : outcome,
         },
-        passages: [],
-      },
+        json: {
+          schema_version: 1,
+          generated_at: "2026-12-19T10:00:00Z",
+          configured_model: "fixture-model",
+          recommendations: {
+            checks: [],
+            limitations: [newResult ? "Result from the other tab." : "Previous result."],
+          },
+          passages: [],
+        },
+      });
     });
+
+    await page.goto(`/investigations/${savedId}`);
+    await page.getByText("Applicable knowledge", { exact: true }).click();
+    const pending = page.getByText("Suggested checks are being generated for this investigation.");
+    await expect(pending).toBeVisible();
+    await expect(page.getByText("Previous result.")).toBeVisible();
+    await page.getByRole("textbox", { name: "Search query" }).fill("timeout");
+    await page.getByRole("button", { name: "Search passages" }).click();
+    const regenerate = page.getByRole("button", { name: "Regenerate suggested checks" });
+    await expect(regenerate).toBeDisabled();
+
+    remoteGeneration = false;
+    await expect(pending).toBeHidden();
+    if (outcome === "success") {
+      await expect(page.getByText("Result from the other tab.")).toBeVisible();
+    } else {
+      const notice =
+        outcome === "failed" ? /The last generation failed/ : /The system stopped waiting/;
+      await expect(page.getByRole("status").filter({ hasText: notice })).toBeVisible();
+      await expect(page.getByText("Previous result.")).toBeVisible();
+      await expect(page.getByRole("button", { name: "Export checks as JSON" })).toBeEnabled();
+    }
+    await expect(regenerate).toBeEnabled();
+    await expect(page.getByRole("checkbox", { name: /Include Retained logs/ })).toBeChecked();
   });
-
-  await page.goto(`/investigations/${savedId}`);
-  await page.getByText("Applicable knowledge", { exact: true }).click();
-  const pending = page.getByText("Suggested checks are being generated for this investigation.");
-  await expect(pending).toBeVisible();
-  await expect(page.getByText("Previous result.")).toBeVisible();
-  await page.getByRole("textbox", { name: "Search query" }).fill("timeout");
-  await page.getByRole("button", { name: "Search passages" }).click();
-  const regenerate = page.getByRole("button", { name: "Regenerate suggested checks" });
-  await expect(regenerate).toBeDisabled();
-
-  remoteGeneration = false;
-  await expect(page.getByText("Result from the other tab.")).toBeVisible();
-  await expect(pending).toBeHidden();
-  await expect(regenerate).toBeEnabled();
-  await expect(page.getByRole("checkbox", { name: /Include Retained logs/ })).toBeChecked();
-});
+}
 
 test("opens a saved report after creation, reloads its URL and never repeats analysis", async ({
   page,

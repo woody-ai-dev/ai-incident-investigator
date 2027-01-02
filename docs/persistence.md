@@ -42,6 +42,7 @@ Migration `0004_saved_knowledge_checks` adds storage for the latest successful
 set of suggested checks and its cited excerpts. Migration
 `0006_knowledge_check_revision` gives existing investigations revision zero.
 Migration `0007_knowledge_generation_lease` adds generation reservations.
+Migration `0008_knowledge_generation_result` records unsuccessful generations.
 Apply `alembic upgrade head` before starting the updated backend against an
 existing database.
 
@@ -86,6 +87,9 @@ The saved checks endpoint reports an active reservation in
 panel sees an active generation, it checks for the saved result every two
 seconds until the generation ends. The previously loaded checks remain
 available during this wait.
+The endpoint also returns `X-Knowledge-Generation-Status`. The report shows
+when a generation fails or its reservation expires, with the previous saved
+checks still available. A new successful generation clears that status.
 
 In the saved report, search results start selected. Clear the checkbox beside any
 passage you want to omit. Open a passage to read its text before choosing at least
