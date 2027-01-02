@@ -46,6 +46,7 @@ def saved_investigation(app: FastAPI) -> StoredInvestigation:
         checks: SavedKnowledgeChecks | None = None
         revision = 0
         generation_id: UUID | None = None
+        generation_failed = False
 
         def get(self, investigation_id: UUID) -> StoredInvestigation | None:
             return record if investigation_id == record.id else None
@@ -55,7 +56,13 @@ def saved_investigation(app: FastAPI) -> StoredInvestigation:
             return StoredKnowledgeChecks(
                 snapshot=self.checks,
                 revision=self.revision,
-                generation_in_progress=self.generation_id is not None,
+                generation_status=(
+                    "running"
+                    if self.generation_id is not None
+                    else "failed"
+                    if self.generation_failed
+                    else "idle"
+                ),
             )
 
         @contextmanager
@@ -68,8 +75,12 @@ def saved_investigation(app: FastAPI) -> StoredInvestigation:
             if self.generation_id is not None:
                 raise KnowledgeGenerationInProgress
             self.generation_id = uuid4()
+            self.generation_failed = False
             try:
                 yield self.generation_id
+            except Exception:
+                self.generation_failed = True
+                raise
             finally:
                 self.generation_id = None
 
@@ -347,6 +358,7 @@ def test_generate_checks_revalidates_passages_before_calling_the_model(
             if len(calls) == 1:
                 active = TestClient(app).get(url)
                 assert active.headers["X-Knowledge-Generation-In-Progress"] == "true"
+                assert active.headers["X-Knowledge-Generation-Status"] == "running"
                 assert active.headers["ETag"] == initial.headers["ETag"]
                 duplicate = TestClient(app).post(url, json=body, headers=initial_headers)
                 assert duplicate.status_code == 409
@@ -366,6 +378,7 @@ def test_generate_checks_revalidates_passages_before_calling_the_model(
     assert initial.json() is None
     assert initial.headers["ETag"] == '"0"'
     assert initial.headers["X-Knowledge-Generation-In-Progress"] == "false"
+    assert initial.headers["X-Knowledge-Generation-Status"] == "idle"
     assert client.post(url, json=body).status_code == 403
     assert client.post(url, json=body, headers=SEARCH_HEADERS).status_code == 503
     monkeypatch.setenv("LLM_ENABLED", "true")
@@ -375,6 +388,7 @@ def test_generate_checks_revalidates_passages_before_calling_the_model(
         response = client.post(url, json={"passage_ids": [passage]}, headers=SEARCH_HEADERS)
         assert response.status_code == 409
     assert calls == []
+    assert client.get(url).headers["X-Knowledge-Generation-Status"] == "failed"
 
     initial_headers = {**SEARCH_HEADERS, "If-Match": initial.headers["ETag"]}
     response = client.post(url, json=body, headers=initial_headers)
@@ -385,6 +399,7 @@ def test_generate_checks_revalidates_passages_before_calling_the_model(
     assert payload["evidence"] == original["report"]["evidence"]
     assert [item["knowledge_id"] for item in payload["knowledge_context"]["chunks"]] == selected
     assert client.get(report_url).json() == original
+    assert client.get(url).headers["X-Knowledge-Generation-Status"] == "idle"
     assert client.post(url, json=body, headers=initial_headers).status_code == 412
     assert len(calls) == 1
 
@@ -398,6 +413,7 @@ def test_generate_checks_revalidates_passages_before_calling_the_model(
     assert snapshot.headers["Cache-Control"] == "no-store"
     assert snapshot.headers["ETag"] == '"1"'
     assert snapshot.headers["X-Knowledge-Generation-In-Progress"] == "false"
+    assert snapshot.headers["X-Knowledge-Generation-Status"] == "failed"
     assert snapshot.json()["recommendations"] == recommendation.model_dump(mode="json")
     assert snapshot.json()["generation_usage"] == usage.model_dump(mode="json")
     inputs = snapshot.json()["input_passages"]

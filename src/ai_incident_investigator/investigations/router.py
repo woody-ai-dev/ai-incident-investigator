@@ -336,4 +336,5 @@ def get_saved_knowledge_checks(
     response.headers["X-Knowledge-Generation-In-Progress"] = (
         "true" if result.generation_in_progress else "false"
     )
+    response.headers["X-Knowledge-Generation-Status"] = result.generation_status
     return result.snapshot

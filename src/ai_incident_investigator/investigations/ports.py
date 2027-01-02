@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 from uuid import UUID
 
 from ai_incident_investigator.investigations.history import InvestigationPage, InvestigationQuery
@@ -24,11 +24,18 @@ class KnowledgeGenerationInProgress(StorageError):
     """Another request already reserved generation for this investigation."""
 
 
+KnowledgeGenerationStatus = Literal["idle", "running", "failed", "expired"]
+
+
 @dataclass(frozen=True)
 class StoredKnowledgeChecks:
     snapshot: SavedKnowledgeChecks | None
     revision: int
-    generation_in_progress: bool
+    generation_status: KnowledgeGenerationStatus
+
+    @property
+    def generation_in_progress(self) -> bool:
+        return self.generation_status == "running"
 
 
 class InvestigationWriter(Protocol):

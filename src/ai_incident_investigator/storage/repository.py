@@ -18,6 +18,7 @@ from ai_incident_investigator.investigations.history import (
 from ai_incident_investigator.investigations.ports import (
     KnowledgeChecksConflict,
     KnowledgeGenerationInProgress,
+    KnowledgeGenerationStatus,
     StorageError,
     StoredKnowledgeChecks,
 )
@@ -48,6 +49,7 @@ class SqlAlchemyInvestigationStore:
                         InvestigationRow.knowledge_checks_revision,
                         InvestigationRow.knowledge_generation_id,
                         InvestigationRow.knowledge_generation_until,
+                        InvestigationRow.knowledge_generation_failed,
                     ).limit(0)
                 )
                 session.execute(select(LLMUsageRow).limit(0))
@@ -118,18 +120,24 @@ class SqlAlchemyInvestigationStore:
                         InvestigationRow.knowledge_checks_payload,
                         InvestigationRow.knowledge_checks_revision,
                         InvestigationRow.knowledge_generation_until > datetime.now(UTC),
+                        InvestigationRow.knowledge_generation_failed,
                     ).where(InvestigationRow.id == investigation_id)
                 ).one_or_none()
                 if row is None:
                     raise StorageError("Investigation no longer exists")
-                payload, revision, generation_in_progress = row
+                payload, revision, active, failed = row
                 snapshot = (
                     SavedKnowledgeChecks.model_validate(payload) if payload is not None else None
                 )
+                generation_status: KnowledgeGenerationStatus
+                if active is None:
+                    generation_status = "failed" if failed else "idle"
+                else:
+                    generation_status = "running" if active else "expired"
                 return StoredKnowledgeChecks(
                     snapshot=snapshot,
                     revision=revision,
-                    generation_in_progress=bool(generation_in_progress),
+                    generation_status=generation_status,
                 )
         except (SQLAlchemyError, ValidationError) as exc:
             raise StorageError("Saved knowledge checks could not be loaded") from exc
@@ -155,6 +163,7 @@ class SqlAlchemyInvestigationStore:
                     .values(
                         knowledge_generation_id=generation_id,
                         knowledge_generation_until=now + KNOWLEDGE_GENERATION_LEASE,
+                        knowledge_generation_failed=False,
                     )
                     .returning(InvestigationRow.id)
                 )
@@ -176,7 +185,11 @@ class SqlAlchemyInvestigationStore:
                         .where(
                             investigation, InvestigationRow.knowledge_generation_id == generation_id
                         )
-                        .values(knowledge_generation_id=None, knowledge_generation_until=None)
+                        .values(
+                            knowledge_generation_id=None,
+                            knowledge_generation_until=None,
+                            knowledge_generation_failed=True,
+                        )
                     )
             except SQLAlchemyError:
                 logger.warning("Could not release the knowledge generation reservation")
@@ -196,6 +209,7 @@ class SqlAlchemyInvestigationStore:
             .values(
                 knowledge_checks_payload=checks.model_dump(mode="json"),
                 knowledge_checks_revision=revision + 1,
+                knowledge_generation_failed=False,
             )
             .returning(InvestigationRow.id)
         )
